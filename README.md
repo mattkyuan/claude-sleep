@@ -158,6 +158,23 @@ node sleep.mjs schedule --every weekly --day mon --at 09:00
 
 A file is used in a session when its text comes back in a tool result, whatever command fetched it (Read, cat, grep, a script). A single quoted error line doesn't count unless the command named the file. A command that names a memory file by its path and gets any output back counts too, even when the output is too short to recognize (a `grep -o` pulling one value); a listing (`ls`, `find`), an error or an empty result does not. In a chain of commands, the output may have come from another part of it, so this errs toward counting use, which keeps a file out of the archive. Sessions that edit memory are left out. Claude Code deletes session logs after 30 days, so sleep keeps its own ledger, and nothing moves until that ledger covers the full window.
 
+## Sleep and auto-dream
+
+Claude Code has its own memory consolidation, auto-dream. It runs in the background and rewrites the memory folder by itself. Sleep shows the evidence first, asks before each change, and can undo every one.
+
+| | sleep | auto-dream |
+|---|---|---|
+| Available | Now, to anyone | Rolled out by Anthropic per account, behind a server flag |
+| Runs | When you run `/sleep`, or on a schedule you set | By itself, after 24 hours and a few sessions since its last pass |
+| Decides by | Which memory files the agent actually read, counted from session logs | Claude's reading of recent sessions |
+| Before a change | A report and a review page; asks each time | Writes directly |
+| Unused files | Moved to `memory-archive/`, still readable | Edited, merged or deleted in place |
+| Merges | Drafted by Claude, approved by you one by one | Made by Claude |
+| Undo | Every change is a git commit: `undo`, `restore <file>` | None found |
+| Cost | Counting and moving use no model; only merges do | A Claude run each pass |
+
+The auto-dream column comes from Claude Code 2.1.330's own code, read on 2026-11-23, and may change. Auto-dream was off for the account sleep was built on, so the two have not been compared on the same folder ([plan](docs/plans/2026-11-19-auto-dream-arm.md), parked). If both are on, auto-dream may rewrite files sleep has queued to move or merge.
+
 ## How well it works
 
 Every command appends a line to `sleep/stats.jsonl`. `sleep stats` turns that into a trend and an error rate: a file sleep archived and you restored, or one the agent read again from the archive, counts as a mistake. It can't tell whether the agent got better; only fewer repeated mistakes would show that.
