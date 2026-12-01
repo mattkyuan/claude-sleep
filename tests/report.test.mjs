@@ -167,6 +167,40 @@ test("a session that writes memory still counts what it read, except the files i
   assert.equal(r.usage.upkeepSessions, 0);
 });
 
+test("only the target of a shell write is a file the session wrote, not every memory file the command names", () => {
+  const fx = fixture(); standard(fx);
+  fx.session([
+    { tool: "Bash", input: { command: `cat ${fx.memDir}/eps.md` }, result: EPS },
+    { tool: "Bash", input: { command: `cp ${fx.memDir}/eps.md /tmp/eps-copy.md` }, result: "" },
+  ]);
+  fx.session([
+    { tool: "Bash", input: { command: `cat ${fx.memDir}/beta.md > ${fx.memDir}/beta2.md` }, result: "" },
+    { tool: "Read", input: { file_path: path.join(fx.memDir, "beta.md") }, result: BETA },
+  ]);
+  fx.session([
+    { tool: "Bash", input: { command: `cat ${fx.memDir}/gamma.md && sed -i '' 's/x/y/' ${fx.memDir}/gamma.md` }, result: GAMMA },
+  ]);
+  fx.session([
+    { tool: "Read", input: { file_path: path.join(fx.memDir, "delta.md") }, result: DELTA },
+    { tool: "Edit", input: { file_path: `${fx.memDir}/../elsewhere/delta.md`, old_string: "a", new_string: "b" }, result: "ok" },
+  ]);
+  fx.session([
+    { tool: "Read", input: { file_path: path.join(fx.memDir, "zeta.md") }, result: ZETA },
+    { tool: "Bash", input: { command: `M=${fx.memDir}; printf 'x' > "$M/zeta.md"` }, result: "" },
+  ]);
+  fx.session([
+    { tool: "Read", input: { file_path: path.join(fx.memDir, "alpha.md") }, result: ALPHA },
+    { tool: "Bash", input: { command: `echo more | tee -a ${fx.memDir}/alpha.md` }, result: "more" },
+  ]);
+  const used = Object.fromEntries(fx.report().files.map((f) => [f.name, f.usage.sessions]));
+  assert.equal(used["zeta.md"], 0, "a redirect into zeta.md writes it");
+  assert.equal(used["alpha.md"], 0, "tee into alpha.md writes it");
+  assert.equal(used["eps.md"], 1, "cp out of memory reads, does not write, eps.md");
+  assert.equal(used["beta.md"], 1, "a redirect writes beta2.md, not beta.md");
+  assert.equal(used["gamma.md"], 0, "sed -i edits gamma.md in place");
+  assert.equal(used["delta.md"], 1, "an edit outside the memory folder is not a write of delta.md");
+});
+
 test("a session that runs sleep, or rewrites 10 or more memory files, is a tidy-up and counts nothing", () => {
   const fx = fixture(); standard(fx);
   const edits = (n) => Array.from({ length: n }, (_, i) => ({ tool: "Edit", input: { file_path: path.join(fx.memDir, `x${i}.md`), old_string: "a", new_string: "b" }, result: "ok" }));
