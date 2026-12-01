@@ -137,7 +137,7 @@ test("a listing of file names is not use", () => {
   assert.ok(r.files.every((f) => f.usage.sessions === 0));
 });
 
-test("sessions that write memory are upkeep, not use", () => {
+test("a session that writes memory still counts what it read, except the files it wrote", () => {
   const fx = fixture(); standard(fx);
   fx.session([
     { tool: "Bash", input: { command: "cat eps.md" }, result: EPS },
@@ -155,9 +155,49 @@ test("sessions that write memory are upkeep, not use", () => {
     { tool: "Bash", input: { command: "cat delta.md" }, result: DELTA },
     { tool: "Bash", input: { command: `M=${fx.memDir}; printf 'x' > "$M/new.md"` }, result: "" },
   ]);
+  // Reading a file to edit it is not use of it.
+  fx.session([
+    { tool: "Read", input: { file_path: path.join(fx.memDir, "alpha.md") }, result: ALPHA },
+    { tool: "Write", input: { file_path: path.join(fx.memDir, "alpha.md"), content: "x" }, result: "ok" },
+  ]);
   const r = fx.report();
-  for (const f of r.files) assert.equal(f.usage.sessions, 0, f.name);
-  assert.equal(r.usage.upkeepSessions, 4);
+  const used = Object.fromEntries(r.files.map((f) => [f.name, f.usage.sessions]));
+  assert.deepEqual([used["eps.md"], used["beta.md"], used["gamma.md"], used["delta.md"]], [1, 1, 1, 1], "reads beside a write count");
+  assert.deepEqual([used["zeta.md"], used["alpha.md"]], [0, 0], "a file the session wrote");
+  assert.equal(r.usage.upkeepSessions, 0);
+});
+
+test("a session that runs sleep, or rewrites 10 or more memory files, is a tidy-up and counts nothing", () => {
+  const fx = fixture(); standard(fx);
+  const edits = (n) => Array.from({ length: n }, (_, i) => ({ tool: "Edit", input: { file_path: path.join(fx.memDir, `x${i}.md`), old_string: "a", new_string: "b" }, result: "ok" }));
+  fx.session([{ tool: "Bash", input: { command: "cat eps.md" }, result: EPS }, { tool: "Bash", input: { command: "node ~/tools/claude-sleep/sleep.mjs report" }, result: "833 memory files" }]);
+  fx.session([{ tool: "Bash", input: { command: "cat beta.md" }, result: BETA }, ...edits(10)]);
+  fx.session([{ tool: "Bash", input: { command: "cat gamma.md" }, result: GAMMA }, ...edits(9)]);
+  const r = fx.report();
+  const used = Object.fromEntries(r.files.map((f) => [f.name, f.usage.sessions]));
+  assert.equal(used["eps.md"], 0, "ran sleep");
+  assert.equal(used["beta.md"], 0, "10 files rewritten");
+  assert.equal(used["gamma.md"], 1, "9 files rewritten is still ordinary work");
+  assert.equal(r.usage.upkeepSessions, 2);
+});
+
+test("a ledger entry from the old upkeep rule is rescanned while its log exists, and kept as it was once the log is gone", () => {
+  const fx = fixture(); standard(fx);
+  const { file } = fx.session([
+    { tool: "Bash", input: { command: "cat eps.md" }, result: EPS },
+    { tool: "Edit", input: { file_path: path.join(fx.memDir, "zeta.md"), old_string: "a", new_string: "b" }, result: ZETA },
+  ], { ageDays: 5 });
+  fx.report();
+  const lf = path.join(fx.state, "ledger.json");
+  const old = () => { const l = JSON.parse(fs.readFileSync(lf, "utf8")); for (const s of Object.values(l.sessions)) { for (const k of Object.keys(s)) if (!["first", "last"].includes(k)) delete s[k]; Object.assign(s, { upkeep: true, hits: {} }); } fs.writeFileSync(lf, JSON.stringify(l)); };
+  old();
+  let r = fx.report();
+  assert.equal(r.files.find((f) => f.name === "eps.md").usage.sessions, 1, "rescanned under the new rule");
+  assert.equal(r.usage.upkeepSessions, 0);
+  old(); fs.rmSync(file);
+  r = fx.report();
+  assert.equal(r.files.find((f) => f.name === "eps.md").usage.sessions, 0, "no log: the old entry stands");
+  assert.equal(r.usage.upkeepSessions, 1);
 });
 
 test("a subagent's reads count for its parent session", () => {

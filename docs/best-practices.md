@@ -21,6 +21,6 @@ These rules come from measuring one large memory folder (833 files) against 30 d
 ## How sleep measures use
 
 - A file counts as used in a session when one of its own lines comes back in a tool result, whatever command fetched it. File names alone, as in an `ls`, don't count.
-- Sessions that write to the memory folder are upkeep, not use, and are left out.
+- Reading a file to edit it is not use: a session's reads of the files it wrote are left out. Sessions that run sleep or rewrite 10 or more memory files are tidy-ups and are left out entirely.
 - A file with no line long enough to recognize is "unknown" and is never archived.
 - Claude Code deletes session logs after 30 days by default, so sleep keeps its own ledger of what each session used. Nothing becomes an archive candidate until that ledger covers the whole window (60 days by default).
