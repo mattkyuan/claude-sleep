@@ -1,7 +1,7 @@
 ---
 name: sleep
 description: Memory upkeep for Claude Code's auto memory. Shows which memory files the agent actually uses, checks the folder against best practices, archives memories that go unused, and merges unused feedback memories into fewer, sharper ones. Use when the user asks to tidy, clean up, audit, consolidate or "sleep" their memory, or asks which memories are used.
-argument-hint: "[report | open | archive | consolidate [topic] | restore <file> | undo | schedule | stats]"
+argument-hint: "[report | open | archive | consolidate [topic] | restore <file> | undo | recover | schedule | stats]"
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/sleep.mjs" report)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/sleep.mjs" archive)
@@ -35,7 +35,7 @@ Pick the flow from the arguments. With none, run **report**, then offer archive 
 ## Hard rules
 
 - Never move, rename or delete a memory file yourself (no `mv`, `rm`, `git`). Only the command line moves files, so every move is recorded, committed and reversible.
-- Ask before every change: `archive --apply`, each merge, `restore`, `undo`. Use AskUserQuestion.
+- Ask before every change: `archive --apply`, each merge, `restore`, `undo`, `recover`. Use AskUserQuestion.
 - Memory is the user's private data. Don't send it anywhere. In chat, show excerpts and proposed text, not whole folders.
 - If the command line reports an error, tell the user what it said. Don't work around it.
 - Write is for merge drafts in the drafts folder (**consolidate**), and nothing else. Never write or edit inside the memory folder, except collapsing hub links in **consolidate** step 7 after the user agrees; the command line moves an approved draft in. Don't fix failing checks, frontmatter or descriptions yourself; list them for the user, who can ask for a fix separately.
@@ -57,10 +57,12 @@ Pick the flow from the arguments. With none, run **report**, then offer archive 
    | Archive candidates | |
    | Would move to Consolidate | |
    | Already in Consolidate | count of files in `consolidate/` |
+   | Read again after being moved | count, when the report has that section |
 
 3. If usage history is shorter than the window, say nothing will move until it covers the window, and when that will be.
 4. For each failing check, give a one-line fix as a suggestion. The reasoning behind each check is in `${CLAUDE_PLUGIN_ROOT}/docs/best-practices.md`; read it only if the user asks why.
-5. Offer only what can run now. Merging works on files already in Consolidate (`consolidate/`); if it is empty, `archive --apply` has to run first, so offer archive, not consolidate.
+5. If the report has "Read again after sleep moved them", name those files. Where it gives a restore command, offer to put the file back with `restore <file>`, one at a time, after the user agrees. For a merged one, offer to compare it with the merged memory.
+6. Offer only what can run now. Merging works on files already in Consolidate (`consolidate/`); if it is empty, `archive --apply` has to run first, so offer archive, not consolidate.
 
 ## archive
 
@@ -89,6 +91,10 @@ Run `open`. It starts the review page in the background, or reuses one already r
 
 Confirm with the user, then run `restore <file>` for one moved file. To take back a whole step, a merge included, run `undo --list` to show it, confirm, then `undo`.
 
+## recover
+
+If a command says an earlier run was interrupted, tell the user. Ask, then run `recover`: it puts back what that run had changed and keeps edits made since. The next command that changes memory does the same by itself. If it names files whose old text was saved, give the user those paths.
+
 ## schedule
 
 1. Run `schedule` to see what is set.
@@ -98,4 +104,4 @@ Confirm with the user, then run `restore <file>` for one moved file. To take bac
 
 ## stats
 
-Run `stats` and summarize the trend: memory size over time, how often archived memories were restored or read again (sleep's error rate), and how merged memories are used.
+Run `stats` and summarize the trend: memory size over time, how often archived and queued memories were restored or read again (sleep's two error rates), how many queued memories are still waiting, and how merged memories are used.

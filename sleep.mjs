@@ -7,10 +7,11 @@ import { readMemory, INDEX } from "./lib/memory.mjs";
 import { usage, loadLedger, saveLedger } from "./lib/usage.mjs";
 import { DEFAULTS, checks, candidates } from "./lib/checks.mjs";
 import { writeReport } from "./lib/report.mjs";
-import { loadMoves, saveMoves, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, linkEdits, hasHint, HINT } from "./lib/archive.mjs";
+import { loadMoves, saveMoves, writeAtomic, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, linkEdits, hasHint, HINT } from "./lib/archive.mjs";
 import { ensureRepo, commitAll } from "./lib/git.mjs";
-import { loadSteps, saveSteps, snapshot, movesDiff, rewindMoves, nextGroup, inHistory, revertAll, datesOf, movedBy, putDatesBack } from "./lib/undo.mjs";
-import { record, summarize } from "./lib/stats.mjs";
+import { loadSteps, saveSteps, snapshot, movesDiff, rewindMoves, nextGroup, inHistory, pathsOf, revertAll, datesOf, movedBy, putDatesBack } from "./lib/undo.mjs";
+import { lock, openJournal, recover, interrupted } from "./lib/journal.mjs";
+import { record, summarize, readAgain } from "./lib/stats.mjs";
 import { parseSchedule, describe, command, plist, cronLine, install, remove, labelFor, pluginInstall, launcherSource } from "./lib/schedule.mjs";
 import { fileURLToPath } from "node:url";
 import { frontmatter } from "./lib/memory.mjs";
@@ -39,12 +40,15 @@ Usage:
   sleep projects [--json]         every project with memory, and how many files each has
   sleep open [--stop]             start the served page in the background (or reuse it) and open it in your browser;
                                   it stops by itself after 2 hours unused
-  sleep stats [options]           how well sleep is doing: size over time, restores and re-reads (its error rate), merges
+  sleep stats [options]           how well sleep is doing: size over time, restores and re-reads (its error rates), merges
   sleep queue [options]           the consolidation queue, grouped by the hub that links to each memory
   sleep merged --into <file> <queued>...  record a merge: archive the sources, point their links at <file>
   sleep index-apply --changes <file.json> apply checked line changes to MEMORY.md (and its hubs), and commit
   sleep undo [--list]             take back sleep's last step (one Apply from the page counts as one): its commits in
                                   the memory folder, and sleep's records of the moves and drafts; --list shows the steps
+
+  sleep recover                   put back a step that was cut short (a killed process, an error); any command that
+                                  changes memory does this first
 
 Options:
   --project DIR      the project whose memory to read (default: the current folder)
@@ -169,6 +173,7 @@ async function context(flags) {
   const mem = readMemory(memDir, { archived: activeArchived(moves) });
   // The same folder as commands may spell it: as is, resolved through symlinks, and with ~.
   const memDirs = [...new Set([memDir, fs.realpathSync(memDir), memDir.replace(os.homedir(), "~")])];
+  if (interrupted(state)) console.error("An earlier sleep run was interrupted partway, so some files are in the wrong place. Put it back with: sleep recover");
   const ledgerFile = path.join(state, "ledger.json");
   const ledger = loadLedger(ledgerFile);
   const progress = (msg) => { if (process.stderr.isTTY) process.stderr.write(`\r${msg}   `); };
@@ -199,7 +204,7 @@ function buildReport(ctx, mode) {
       usage: { status: use.status(f), sessions: use.of(f).sessions, lastUsed: day(use.of(f).last) },
     })),
     checks: checks(live, use, opt),
-    candidates: cand.list, consolidate: cand.consolidate, candidatesNote: cand.note,
+    candidates: cand.list, consolidate: cand.consolidate, candidatesNote: cand.note, readAgain: readAgain(ctx, ["archive", "merged", "consolidate"]),
   };
 }
 
@@ -216,7 +221,7 @@ async function report(flags) {
   const r = buildReport(ctx, "report");
   record(ctx, "report");
   const failed = r.checks.filter((c) => c.status === "fail" || c.status === "warn").length;
-  finish(r, ctx, flags, `${r.files.length} memory files; ${ctx.u.summary.coverageDays} days of usage on record; ${failed} check(s) need attention; ${r.candidates.length} archive candidate(s); ${r.consolidate.length} queued for consolidation.`);
+  finish(r, ctx, flags, `${r.files.length} memory files; ${ctx.u.summary.coverageDays} days of usage on record; ${failed} check(s) need attention; ${r.candidates.length} archive candidate(s); ${r.consolidate.length} queued for consolidation.${r.readAgain.length ? ` ${r.readAgain.length} moved file(s) read again: see the report.` : ""}`);
 }
 
 // Files archived over N days ago that nothing has read since they were archived.
@@ -248,7 +253,7 @@ function onlyList(flags) {
   return new Set(v);
 }
 
-async function archive(flags) {
+async function archive(flags, tx) {
   const ctx = await context(flags);
   const only = onlyList(flags);
   const keep = (list) => (only ? list.filter((c) => only.has(c.name)) : list);
@@ -259,17 +264,19 @@ async function archive(flags) {
     const movesBefore = snapshot(ctx.moves);
     ensureRepo(ctx.memDir);
     r.commits.before = commitAll(ctx.memDir, "sleep: snapshot before archiving");
+    tx.start();
     const held = heldLinks(ctx.memDir, planned);
-    applyMoves(ctx.memDir, planned);
+    applyMoves(ctx.memDir, planned, [], { tx });
     const at = new Date().toISOString();
     for (const m of planned) ctx.moves.push({ ...m, at, status: "active", ...(held.has(m.to) ? { held: held.get(m.to) } : {}) });
-    for (const m of purge) { fs.unlinkSync(path.join(ctx.memDir, m.to)); m.status = "purged"; m.purgedAt = at; }
-    setHint(ctx.memDir, ctx.moves.some((m) => m.status === "active"));
+    for (const m of purge) { tx.remove(path.join(ctx.memDir, m.to)); m.status = "purged"; m.purgedAt = at; }
+    setHint(ctx.memDir, ctx.moves.some((m) => m.status === "active"), tx);
     saveMoves(ctx.movesFile, ctx.moves);
     const archived = planned.filter((m) => m.kind === "archive").length, queued = planned.length - archived;
     const label = `archived ${archived}, queued ${queued} for consolidation${purge.length ? `, purged ${purge.length}` : ""}`;
-    r.commits.after = commitAll(ctx.memDir, `sleep: ${label}`);
+    r.commits.after = tx.commit(`sleep: ${label}`);
     addStep(ctx, flags, { commit: r.commits.after, label, movesBefore });
+    tx.done();
   } else if (flags.apply) {
     // Nothing to move, but a snapshot still records edits made since the last run.
     if (fs.existsSync(path.join(ctx.memDir, ".git"))) r.commits.before = commitAll(ctx.memDir, "sleep: snapshot before archiving");
@@ -283,7 +290,7 @@ async function archive(flags) {
 
 // Puts moved files back and points their links at them again. A link that was broken before the move, and that the
 // move completed by chance (the record's `held`), is left as it was, so a restore gives back exactly what was there.
-async function restore(flags, args) {
+async function restore(flags, args, tx) {
   if (flags.all ? args.length : args.length !== 1) throw new Error("Usage: sleep restore <file>, or sleep restore --all");
   const ctx = await context(flags);
   const active = ctx.moves.filter((x) => x.status === "active");
@@ -293,18 +300,20 @@ async function restore(flags, args) {
   const movesBefore = snapshot(ctx.moves);
   ensureRepo(ctx.memDir);
   commitAll(ctx.memDir, "sleep: snapshot before restoring");
+  tx.start();
   const keep = new Map();
   for (const m of picked) for (const h of Array.isArray(m.held) ? m.held : []) if (safeRel(h)) { const f = path.join(ctx.memDir, h); (keep.get(f) || keep.set(f, new Set()).get(f)).add(path.join(ctx.memDir, m.to)); }
-  applyMoves(ctx.memDir, picked.map((m) => ({ from: m.to, to: m.from })), [], { fresh: true, keep });
+  applyMoves(ctx.memDir, picked.map((m) => ({ from: m.to, to: m.from })), [], { fresh: true, keep, tx });
   const at = new Date().toISOString();
   for (const m of picked) { m.status = "restored"; m.restoredAt = at; }
-  setHint(ctx.memDir, ctx.moves.some((x) => x.status === "active"));
+  setHint(ctx.memDir, ctx.moves.some((x) => x.status === "active"), tx);
   pruneEmpty(ctx.memDir);
   saveMoves(ctx.movesFile, ctx.moves);
-  record(ctx, "restore", { restored: picked.map((m) => m.name) });
   const label = picked.length === 1 ? `restored ${picked[0].from}` : `restored ${picked.length} files`;
-  const hash = commitAll(ctx.memDir, `sleep: ${label}`);
+  const hash = tx.commit(`sleep: ${label}`);
   addStep(ctx, flags, { commit: hash, label, movesBefore });
+  tx.done();
+  record(ctx, "restore", { restored: picked.map((m) => m.name) });
   if (flags.json) process.stdout.write(JSON.stringify({ restored: picked, commit: hash }, null, 2) + "\n");
   else console.log(picked.length === 1 ? `Restored ${picked[0].to} to ${picked[0].from}.` : `Restored ${picked.length} files.`);
 }
@@ -337,7 +346,7 @@ async function queue(flags) {
 
 // Records a merge the skill wrote: the merged memory is already in the folder; its queued sources move to the archive,
 // links to them now point at the merged memory, and one commit holds the whole merge.
-async function merged(flags, sources) {
+async function merged(flags, sources, tx) {
   const into = String(flags.into || "");
   if (!into) throw new Error("Usage: sleep merged --into <merged.md> <queued.md>...");
   if (into.includes("/") || !into.endsWith(".md")) throw new Error("The merged memory goes at the top of the memory folder, not in a subfolder, and ends in .md.");
@@ -361,29 +370,32 @@ async function merged(flags, sources) {
   const usedDraft = !fs.existsSync(path.join(ctx.memDir, into)) ? { name: into, text: fs.readFileSync(draft, "utf8"), meta: meta[into] ?? null, note: loadNotes(ctx.state)[into]?.note ?? null } : null;
   ensureRepo(ctx.memDir);
   commitAll(ctx.memDir, "sleep: snapshot before merging", [into]);
+  tx.start();
+  if (usedDraft) tx.draft(usedDraft); else tx.claim(path.join(ctx.memDir, into));
   // An approved draft moves into memory without the line that named its sources.
   if (loadNotes(ctx.state)[into]) saveNote(ctx.state, into, "");
-  if (!fs.existsSync(path.join(ctx.memDir, into))) { fs.writeFileSync(path.join(ctx.memDir, into), fs.readFileSync(draft, "utf8").replace(SOURCES_LINE, "")); fs.unlinkSync(draft); }
+  if (!fs.existsSync(path.join(ctx.memDir, into))) { tx.write(path.join(ctx.memDir, into), fs.readFileSync(draft, "utf8").replace(SOURCES_LINE, ""), null); fs.unlinkSync(draft); }
   // Slugs the sources answer to (file name and frontmatter name), read before they move.
   const slugOf = (rel) => { const t = fs.readFileSync(path.join(ctx.memDir, rel), "utf8"); const n = /^name:\s*["']?([^\s"']+)/m.exec(t.slice(0, 600)); return [path.basename(rel, ".md"), n && n[1]].filter(Boolean); };
   const mergedSlug = slugOf(into).at(-1);
   const slugMap = new Map(picked.flatMap((m) => slugOf(m.to).map((sl) => [sl, mergedSlug])));
   const held = heldLinks(ctx.memDir, targets);
-  applyMoves(ctx.memDir, targets, picked.map((m) => ({ from: m.to, to: into })));
-  redirectSlugs(ctx.memDir, slugMap);
+  applyMoves(ctx.memDir, targets, picked.map((m) => ({ from: m.to, to: into })), { tx });
+  redirectSlugs(ctx.memDir, slugMap, tx);
   const at = new Date().toISOString();
   for (const [i, m] of picked.entries()) {
     m.status = "merged"; m.mergedAt = at;
     ctx.moves.push({ kind: "merged", name: m.name, from: m.to, to: targets[i].to, into, at, status: "active", ...(held.has(targets[i].to) ? { held: held.get(targets[i].to) } : {}) });
   }
-  setHint(ctx.memDir, true);
+  setHint(ctx.memDir, true, tx);
   pruneEmpty(ctx.memDir);
   saveMoves(ctx.movesFile, ctx.moves);
   if (meta[into]) { delete meta[into]; saveMeta(ctx.state, meta); }
-  record(ctx, "merged", { merged: { into, sources: picked.map((m) => m.name) } });
   const label = `merged ${picked.length} into ${into}`;
-  const hash = commitAll(ctx.memDir, `sleep: ${label}`);
+  const hash = tx.commit(`sleep: ${label}`);
   addStep(ctx, flags, { commit: hash, label, movesBefore, draft: usedDraft });
+  tx.done();
+  record(ctx, "merged", { merged: { into, sources: picked.map((m) => m.name) } });
   if (flags.json) process.stdout.write(JSON.stringify({ into, sources: targets, commit: hash }, null, 2) + "\n");
   else console.log(`Merged ${picked.length} into ${into} (commit ${hash}); the sources are in the archive. Undo with: sleep undo`);
 }
@@ -392,12 +404,16 @@ async function stats(flags) {
   const ctx = await context(flags);
   record(ctx, "stats");
   const s = summarize(ctx);
+  // Claude read these and put them in no merge; they stay in Consolidate, searchable, until a later run or a restore.
+  const claudeRead = loadRead(ctx.state), inDraft = new Set(readDrafts(ctx).flatMap((d) => d.sources.map((x) => x.name)));
+  s.leftUnmerged = ctx.moves.filter((m) => m.kind === "consolidate" && m.status === "active" && m.name in claudeRead && !inDraft.has(m.name)).length;
   if (flags.json) { process.stdout.write(JSON.stringify(s, null, 2) + "\n"); return; }
   const pct = (x) => (x == null ? "n/a" : `${Math.round(x * 100)}%`);
   console.log(`${s.runs} run(s) on record.`);
   if (s.first && s.last) console.log(`Memory: ${s.first.files.main + s.first.files.consolidate} live files, MEMORY.md ~${s.first.indexTokens} tokens (${s.first.at}) -> ${s.last.files.main + s.last.files.consolidate} live files, ~${s.last.indexTokens} tokens (${s.last.at}).`);
   console.log(`Archived ${s.archived}; restored ${s.restored}; read again from the archive ${s.readAgain.length}; mistake rate ${pct(s.mistakeRate)}.`);
-  console.log(`Queued ${s.queued} for consolidation; merged ${s.merged.sources} into ${s.merged.outputs}; purged ${s.purged}.`);
+  console.log(`Queued ${s.queued} for consolidation; restored ${s.restoredFromQueue}; read again while waiting ${s.queueReadAgain.length}; mistake rate ${pct(s.queueMistakeRate)}.`);
+  console.log(`Merged ${s.merged.sources} into ${s.merged.outputs}; ${s.waiting} still waiting, ${s.leftUnmerged} of them read by Claude and left as they are; purged ${s.purged}.`);
 }
 
 // Shows, sets or removes the schedule. Settings live in config.json next to sleep's other records.
@@ -453,7 +469,7 @@ function saveNote(state, draft, note) {
   const all = loadNotes(state);
   if (note) all[draft] = { note, at: new Date().toISOString() }; else delete all[draft];
   fs.mkdirSync(state, { recursive: true });
-  fs.writeFileSync(notesFile(state), JSON.stringify(all, null, 2) + "\n");
+  writeAtomic(notesFile(state), JSON.stringify(all, null, 2) + "\n");
 }
 function readDrafts(ctx) {
   const dir = path.join(ctx.state, "drafts");
@@ -923,7 +939,7 @@ function loadProposal(state) { try { return JSON.parse(fs.readFileSync(proposalF
 
 // sleep index-apply --changes <file.json>: exact line changes to MEMORY.md (and lines added to hubs), checked again
 // against the folder as it is now, then written and committed.
-async function indexApply(flags) {
+async function indexApply(flags, tx) {
   if (!flags.changes) throw new Error("Usage: sleep index-apply --changes <file.json>");
   let changes; try { changes = JSON.parse(fs.readFileSync(path.resolve(untilde(flags.changes)), "utf8")); } catch { throw new Error("--changes needs a file holding a JSON list of changes"); }
   if (!Array.isArray(changes) || !changes.length) throw new Error("--changes needs a file holding a JSON list of changes");
@@ -937,12 +953,14 @@ async function indexApply(flags) {
   const next = applyChanges(indexText, new Map(), ok, folder.textOf);
   ensureRepo(ctx.memDir);
   commitAll(ctx.memDir, "sleep: snapshot before tightening MEMORY.md");
-  fs.writeFileSync(file, next.indexText);
-  for (const [hub, text] of next.hubTexts) fs.writeFileSync(path.join(ctx.memDir, hub), text);
-  record(ctx, "index", { index: { changes: ok.length } });
+  tx.start();
+  tx.write(file, next.indexText, indexText);
+  for (const [hub, text] of next.hubTexts) tx.write(path.join(ctx.memDir, hub), text, folder.textOf(hub));
   const label = `tightened MEMORY.md (${ok.length} change${ok.length === 1 ? "" : "s"})`;
-  const hash = commitAll(ctx.memDir, `sleep: ${label}`);
+  const hash = tx.commit(`sleep: ${label}`);
   addStep(ctx, flags, { commit: hash, label, movesBefore: snapshot(ctx.moves) });
+  tx.done();
+  record(ctx, "index", { index: { changes: ok.length } });
   const p = loadProposal(ctx.state);
   if (p) fs.rmSync(proposalFile(ctx.state), { force: true });
   console.log(`Changed ${ok.length} line(s) in MEMORY.md. Undo with: sleep undo`);
@@ -956,8 +974,48 @@ function addStep(ctx, flags, { commit, label, movesBefore, draft = null }) {
   saveSteps(ctx.state, steps);
 }
 
+// Puts back a draft a merge used up, with its record and note.
+function putDraft(state, d) {
+  if (!DRAFT_NAME.test(d.name)) return;
+  fs.mkdirSync(path.join(state, "drafts"), { recursive: true });
+  fs.writeFileSync(path.join(state, "drafts", d.name), d.text);
+  if (d.meta) { const meta = loadMeta(state); meta[d.name] = d.meta; saveMeta(state, meta); }
+  if (d.note) saveNote(state, d.name, d.note);
+}
+
+function dropDraft(state, name) {
+  if (!DRAFT_NAME.test(name)) return;
+  fs.rmSync(path.join(state, "drafts", name), { force: true });
+  const meta = loadMeta(state);
+  if (meta[name]) { delete meta[name]; saveMeta(state, meta); }
+  if (loadNotes(state)[name]) saveNote(state, name, "");
+}
+
+// Runs a step that changes memory: one at a time, after putting back any step that was cut short. If this one fails
+// partway, it is put back at once.
+async function change(flags, cmd, fn) {
+  const { state, memDir } = locate(flags);
+  const release = lock(state);
+  try {
+    const back = recover(state, memDir, { putDraft, dropDraft });
+    // To stderr, so a command's own output (--json) stays as it was. Undo and recover have done their work by then.
+    if (back && cmd !== "undo" && cmd !== "recover") console.error(putBackText(back));
+    if (cmd === "recover" || (back && cmd === "undo")) { console.log(back ? putBackText(back) : "Nothing to recover: no step was cut short."); return; }
+    try { await fn(openJournal(state, memDir, cmd)); }
+    catch (e) {
+      let failed; try { failed = recover(state, memDir, { putDraft, dropDraft }); } catch (e2) { throw new Error(`${e.message}\nThe step is half done, and putting it back failed too (${e2.message}). Run: sleep recover`); }
+      throw failed ? new Error(`${e.message}\n${putBackText(failed)}`) : e;
+    }
+  } finally { release(); }
+}
+function putBackText({ cmd, at, kept, dir }) {
+  const note = { before: "kept as it is now; its text from before is in", found: "put back; its text as found is in" };
+  return [`Put back an unfinished ${cmd} from ${at.slice(0, 16).replace("T", " ")}: files, links and sleep's records are as they were before it.`,
+    ...kept.map((k) => `  ${k.path} was edited since: ${k.saved ? `${note[k.saved]} ${dir}` : "kept, beside the original"}`)].join("\n");
+}
+
 // sleep undo: reverts the newest run's commits in one commit, then puts moves.json and any used-up draft back.
-function undo(flags) {
+function undo(flags, tx) {
   const { memDir, state } = locate(flags);
   const steps = loadSteps(state);
   if (flags.list) {
@@ -978,25 +1036,24 @@ function undo(flags) {
   const dates = datesOf(memDir);
   const movesFile = path.join(state, "moves.json");
   let moves = loadMoves(movesFile);
-  revertAll(memDir, group.map((s) => s.commit));
+  const commits = group.map((s) => s.commit), touched = pathsOf(memDir, commits);
+  tx.start();
+  tx.expectGit(touched);
+  revertAll(memDir, commits);
+  tx.sawGit(touched);
   putDatesBack(memDir, dates, movedBy(moves.slice(group.at(-1).moves.len)));
   for (const s of group) moves = rewindMoves(moves, s.moves);
   saveMoves(movesFile, moves);
-  for (const s of group) {
-    if (!s.draft || !DRAFT_NAME.test(s.draft.name)) continue;
-    fs.mkdirSync(path.join(state, "drafts"), { recursive: true });
-    fs.writeFileSync(path.join(state, "drafts", s.draft.name), s.draft.text);
-    if (s.draft.meta) { const meta = loadMeta(state); meta[s.draft.name] = s.draft.meta; saveMeta(state, meta); }
-    if (s.draft.note) saveNote(state, s.draft.name, s.draft.note);
-  }
+  for (const s of group) if (s.draft && DRAFT_NAME.test(s.draft.name)) { if (!fs.existsSync(path.join(state, "drafts", s.draft.name))) tx.newDraft(s.draft.name); putDraft(state, s.draft); }
   pruneEmpty(memDir);
   // A long Apply is summed up: its merges counted, any other step named.
   const merges = group.filter((s) => s.label.startsWith("merged ")).length, others = group.filter((s) => !s.label.startsWith("merged ")).map((s) => s.label).reverse();
   const label = group.length === 1 ? group[0].label : `${group.length} steps: ${[...others, merges ? `${merges} merge${merges === 1 ? "" : "s"}` : ""].filter(Boolean).join("; ")}`;
-  const hash = commitAll(memDir, `sleep: undid ${label}`);
+  const hash = tx.commit(`sleep: undid ${label}`);
   const at = new Date().toISOString();
   for (const s of group) Object.assign(s, { undone: at, undoneBy: hash });
   saveSteps(state, steps);
+  tx.done();
   if (flags.json) process.stdout.write(JSON.stringify({ undid: group.map((s) => s.label), commit: hash }, null, 2) + "\n");
   else console.log(`Undid: ${label}. Commit ${hash}.`);
 }
@@ -1006,15 +1063,16 @@ async function main() {
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h" || flags.help) { process.stdout.write(HELP); return; }
   if (!["restore", "merged"].includes(cmd) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
   if (cmd === "report") return report(flags);
-  if (cmd === "archive") return archive(flags);
-  if (cmd === "restore") return restore(flags, args);
+  if (cmd === "archive") return flags.apply ? change(flags, "archive", (tx) => archive(flags, tx)) : archive(flags);
+  if (cmd === "restore") return change(flags, "restore", (tx) => restore(flags, args, tx));
+  if (cmd === "recover") return change(flags, "recover");
   if (cmd === "queue") return queue(flags);
   if (cmd === "stats") return stats(flags);
   if (cmd === "review") return review(flags);
   if (cmd === "schedule") return schedule(flags);
-  if (cmd === "merged") return merged(flags, args);
-  if (cmd === "index-apply") return indexApply(flags);
-  if (cmd === "undo") return undo(flags);
+  if (cmd === "merged") return change(flags, "merge", (tx) => merged(flags, args, tx));
+  if (cmd === "index-apply") return change(flags, "index change", (tx) => indexApply(flags, tx));
+  if (cmd === "undo") return flags.list ? undo(flags) : change(flags, "undo", (tx) => undo(flags, tx));
   if (cmd === "projects") return projects(flags);
   if (cmd === "open") return openPage(flags);
   throw new Error(`Unknown command: ${cmd}. Try: sleep help`);
