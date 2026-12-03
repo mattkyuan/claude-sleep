@@ -1,6 +1,6 @@
 <p align="center"><img src="docs/brand/icon.svg" width="112" alt=""></p>
 <h1 align="center">claude-sleep</h1>
-<p align="center"><em>keep what your coding agent remembers small, sharp and findable</em></p>
+<p align="center"><em>keep what your coding agent remembers small and sharp</em></p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/node-%E2%89%A518-f2a65a" alt="node 18 or later">
@@ -15,13 +15,22 @@ claude-sleep reads **Claude Code's memory folder** against **your session logs**
 - Archive stale project notes, and have Claude merge repeated lessons into fewer files that you approve one by one.
 - Take any step back: every change is a git commit in the memory folder.
 
-On one real folder of 833 memory files, 409 had gone unused for 60 days, and Claude merged 136 of them into 60.
+On a test copy of one real folder of about 800 memory files, Claude merged 136 of the unused ones into 60. Those merges were applied unread, as a worst case; no one has yet approved a batch on a live folder.
 
 ![Demo review page: merge drafts on the left, the memory folder in 3D on the right](docs/screenshot.jpg)
 
-## Set it up with Claude Code or Codex
+## Set it up
 
-Paste this into a Claude Code or Codex session started in the project whose memory you want to check:
+**With Claude Code (the usual way),** install the plugin, which adds the `/sleep` skill:
+
+```text
+/plugin marketplace add mattkyuan/claude-sleep
+/plugin install sleep@mattkyuan
+```
+
+Then run `/sleep` in any project for a report. No memory file moves until you say so.
+
+**With Codex, or without installing a plugin,** paste this into a Claude Code or Codex session started in the project whose memory you want to check:
 
 ```text
 Clone https://github.com/mattkyuan/claude-sleep to ~/tools/claude-sleep (or git pull), then run:
@@ -34,16 +43,9 @@ Show me its summary line and the report it writes. Do not move or change any mem
 - **Codex:** cloning needs network access and writing to `~/tools` is outside the project, so Codex may ask you to approve both.
 - **Windows:** `~` is not expanded for `node` in PowerShell, so ask the agent to use the full path of your home folder.
 
-Or install it as a Claude Code plugin, which adds the `/sleep` skill:
-
-```text
-/plugin marketplace add mattkyuan/claude-sleep
-/plugin install sleep@mattkyuan
-```
-
 The same marketplace has [claude-harness-map](https://github.com/mattkyuan/claude-harness-map), a 3D map of what Claude Code loads into context: `/plugin install harness-map@mattkyuan`.
 
-Then run `/sleep` in any project for a report. Nothing moves until you say so. Requires Node 18 or later and git. Tested on macOS and Linux; Windows is untested (the memory folder names and scheduling there are unverified). On Linux a file's age is its creation time where the filesystem records one, and its last edit otherwise.
+Requires Node 18 or later and git. Tested on macOS and Linux; Windows is untested (the memory folder names and scheduling there are unverified). On Linux a file's age is its creation time where the filesystem records one, and its last edit otherwise.
 
 ## Try it on a made-up folder
 
@@ -64,7 +66,10 @@ Every memory file is in one of three places, the three floors of the map:
 ## Safety
 
 - Everything runs on your machine. Nothing is sent anywhere except what you ask Claude to merge or tighten, through your own `claude` command on your Claude plan. No dependencies.
-- Nothing changes until you apply it. Before and after every change, sleep commits the memory folder to its own git history, and `sleep undo` takes back a whole step.
+- No memory file changes until you apply it. The one exception is a schedule you set to `--mode archive`, which applies moves by itself.
+- Before every change, sleep commits the memory folder as it is to its own git history. After it, sleep commits only the files it changed, and `sleep undo` takes back the whole step.
+- If sleep is killed part way through a change, the next command that changes memory, or `sleep recover`, puts every file back first. Edits made since are kept; where one clashes, your version stays and the old text is saved under `sleep/recovered/`. This covers a killed process or an error, not a power cut.
+- Only one sleep command changes a memory folder at a time. Claude Code does not take that lock, so avoid applying while another session is writing memory.
 - Files are moved, never deleted, unless you set `--purge-after`. Feedback memories are never purged.
 - When sleep asks Claude to merge, Claude gets no tools; the server checks every draft before writing it.
 
@@ -106,10 +111,11 @@ node sleep.mjs archive --apply --project ~/code/my-project
 
 | Command | What it does |
 |---|---|
-| `report` | Inventory, usage, checks, and what could move. Changes nothing. |
+| `report` | Inventory, usage, checks, what could move, and moved files that were read again. Leaves memory unchanged; it updates sleep's own usage records. |
 | `archive` | Shows what would move. With `--apply`, moves it. |
 | `restore <file>` | Puts a moved file back where it was, links and all. `--all` restores every moved file; to take back a merge, use `undo`. |
 | `undo [--list]` | Takes back sleep's last step (one Apply from the page is one step): reverts its commits and puts the moves list and any used-up draft back. `--list` shows the steps, newest first. |
+| `recover` | Puts back a change that was interrupted part way. The next command that changes memory does this by itself. |
 | `queue` | What is in Consolidate, grouped by the hub that links to each memory |
 | `merged --into <file> <queued>...` | Records a merge the skill wrote: archives the sources and points their links at the merged file |
 | `index-apply --changes <file.json>` | Applies line changes to MEMORY.md (and lines added to its hubs) that the served page proposed, after checking them again, in one commit |
@@ -118,7 +124,7 @@ node sleep.mjs archive --apply --project ~/code/my-project
 | 3D map | On the served page, the map sits beside the text (Split), or fills the window (Map). It draws every memory file on its floor (MEMORY.md, Keep, Consolidate, Archive) with its links, in four steps: the folder now, the moves, Claude's drafts clustered by topic beside the files they replace, and the folder once applied. It follows your ticks, so Applied shows what Apply will do. Hover a row to find its sphere; click a sphere to open its row. The step follows the section you are reading. Read only. |
 | `projects [--json]` | Every project with memory, with its folder and file count. Memory is per project, so this is the way to find the others. |
 | `review [--open]` | A local page with every proposed move, its evidence, each link edit as before and after, and merge drafts beside their sources. Changes nothing. An `archive` dry run writes one too. |
-| `stats` | Memory size over time, and sleep's error rate: files restored after archiving, or read again from the archive |
+| `stats` | Memory size over time, and sleep's error rates: files restored, or read again, after it archived or queued them |
 
 | Flag | What it does |
 |---|---|
@@ -136,10 +142,11 @@ node sleep.mjs archive --apply --project ~/code/my-project
 | Memory | Unused for the window | Where it goes |
 |---|---|---|
 | `project` | Yes, and nothing protected links to it | `memory/memory-archive/` |
-| `feedback` | Yes | `memory/consolidate/`, to be merged; never archived or purged |
+| `feedback` | Yes | `memory/consolidate/`, to be merged. Once merged, the original goes to the archive. Never purged |
 | `user`, anything MEMORY.md links to | Never moves | |
 
 - Links to a moved file are rewritten, not deleted, so a line that lists several memories keeps its context.
+- A queued file that no merge takes stays in `consolidate/`, still searchable, for as long as you like. If the agent reads it there, the next report lists it with the command that puts it back.
 - One line in MEMORY.md tells the agent to look in Archive and Consolidate only after the main files turn up nothing.
 - Before changing anything, sleep commits the memory folder to its own git history, then commits again after.
 
@@ -150,7 +157,7 @@ node sleep.mjs schedule --every weekly --day mon --at 09:00
 ```
 
 - `--every` is `daily`, `weekly` or `monthly`; `--day` is a weekday, or a day of the month from 1 to 28.
-- `--mode report` (the default) changes nothing. `--mode archive` runs `archive --apply` each time. Merging never runs on a schedule.
+- `--mode report` (the default) leaves memory unchanged. `--mode archive` runs `archive --apply` each time. Merging never runs on a schedule.
 - On macOS this installs a launchd job; elsewhere it prints a crontab line to add. `schedule` alone shows what is set, and `schedule --off` removes it.
 - Settings live in `sleep/config.json` next to the memory folder. `days` (the window) and `purgeAfterDays` there apply to every run; a flag on the command line wins.
 
@@ -160,31 +167,31 @@ A file is used in a session when its text comes back in a tool result, whatever 
 
 ## Sleep and auto-dream
 
-Claude Code has its own memory consolidation, auto-dream. It runs in the background and rewrites the memory folder by itself. Sleep shows the evidence first, asks before each change, and can undo every one.
+Claude Code has its own memory consolidation, auto-dream. It runs in the background and rewrites the memory folder by itself. Sleep shows the evidence first, asks before each change unless you schedule it to archive, and can undo every one.
 
 | | sleep | auto-dream |
 |---|---|---|
 | Available | Now, to anyone | Rolled out by Anthropic per account, behind a server flag |
 | Runs | When you run `/sleep`, or on a schedule you set | By itself, after 24 hours and a few sessions since its last pass |
 | Decides by | Which memory files the agent actually read, counted from session logs | Claude's reading of recent sessions |
-| Before a change | A report and a review page; asks each time | Writes directly |
+| Before a change | A report and a review page; asks each time, unless scheduled to archive | Writes directly |
 | Unused files | Moved to `memory-archive/`, still readable | Edited, merged or deleted in place |
 | Merges | Drafted by Claude, approved by you one by one | Made by Claude |
 | Undo | Every change is a git commit: `undo`, `restore <file>` | None found |
 | Cost | Counting and moving use no model; only merges do | A Claude run each pass |
 
-The auto-dream column comes from Claude Code 2.1.330's own code, read on 2026-11-23, and may change. Auto-dream was off for the account sleep was built on, so the two have not been compared on the same folder ([plan](docs/plans/2026-11-19-auto-dream-arm.md), parked). If both are on, auto-dream may rewrite files sleep has queued to move or merge.
+The auto-dream column was read from Claude Code 2.1.330's own code on 2026-11-23 and may change. No pass was ever seen running: auto-dream was off for the account sleep was built on, so the two have not been compared on the same folder ([plan](docs/plans/2026-11-19-auto-dream-arm.md), parked). If both are on, auto-dream may rewrite files sleep has queued to move or merge.
 
 ## How well it works
 
-Every command appends a line to `sleep/stats.jsonl`. `sleep stats` turns that into a trend and an error rate: a file sleep archived and you restored, or one the agent read again from the archive, counts as a mistake. It can't tell whether the agent got better; only fewer repeated mistakes would show that.
+Every command appends a line to `sleep/stats.jsonl`. `sleep stats` turns that into a trend and two error rates, one for archived files and one for queued files: a file you restored, or one the agent read again where sleep had put it, counts as a mistake. A move that hurt without anyone noticing is not counted. It can't tell whether the agent got better; only fewer repeated mistakes would show that.
 
 To check whether Claude still applies its memory after a run, `eval/` holds a before-and-after harness: task prompts run with `claude -p` on your subscription against scratch copies of the memory folder, scored by blind judges against bars fixed in advance. Probes hold memory content, so keep them in `out/eval/`, which git ignores.
 
 Result so far, on one real memory folder of about 800 files, with Sonnet:
 
 - **No regression found.** On 12 tasks that each needed a fact sleep had merged into another file, Claude passed 25.0% of 120 answers before sleep and 25.8% after: +0.8 points, 95% interval -11.7 to +12.5. No merged fact was lost from the files.
-- **The limit:** Claude almost never opened the file holding the fact, in either arm (0 and 1 reads of 120), so retrieval of merged files was barely tested. The run shows sleep did no harm on these tasks, not that merged memories are easier to find.
+- **The limit:** Claude almost never opened the file holding the fact, in either arm (0 and 1 reads of 120), so retrieval of merged files was barely tested. The run detected no harm on these tasks, and could have missed a drop of up to about 12 points. It does not show that merged memories are easier to find. A test of that is [planned](docs/plans/2026-12-03-retrieval-eval.md), not run.
 
 Details, the bars and both runs: [docs/plans/2026-11-17-eval.md](docs/plans/2026-11-17-eval.md).
 
