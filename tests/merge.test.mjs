@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { readMemory } from "../lib/memory.mjs";
+import { memoryGraph } from "../lib/graph.mjs";
 import { mem, fixture, standard, BETA, DELTA, ZETA } from "./helpers.mjs";
 
 const THETA = "Theta says to run the slow browser suite only on the merge queue.";
@@ -36,6 +38,35 @@ test("queue groups queued memories by the hub that links to them", () => {
   const theta = q.topics.find((t) => t.topic === "hub_testing.md").files.find((f) => f.name === "theta.md");
   assert.equal(theta.rel, "consolidate/theta.md");
   assert.equal(theta.description, "Slow suite on merge queue");
+});
+
+// A related memory that links to one other is not a topic. Sleep used the linking file first by name, so on a folder
+// with many "Related:" lines most queued memories ended up alone and were never drafted.
+test("a memory is filed under the linking file with the most links, the same in the queue, on the page and on the map", () => {
+  const { fx, ok } = setup();
+  // First by name, and three links, but all to one memory.
+  fx.write("a_note.md", mem("a_note", "user", "A note", "Related: [[theta]], [slow](theta.md), [[theta|again]]."));
+  // As many links as the hub, so the name decides.
+  fx.write("z_note.md", mem("z_note", "user", "Z note", "Related: [[theta]], [[iota]]."));
+  // Links to files that are not there do not count.
+  fx.write("c_note.md", mem("c_note", "user", "C note", "Related: [[theta]], [gone](gone1.md), [gone](gone2.md), [gone](gone3.md)."));
+  // A file sleep archived is never a topic, however much it links to.
+  fs.mkdirSync(path.join(fx.memDir, "memory-archive"), { recursive: true });
+  fs.writeFileSync(path.join(fx.memDir, "memory-archive", "old_hub.md"), mem("old_hub", "project", "Old hub", "[[theta]] [[iota]] [[kappa]] [[alpha]] [[hub_ops]]"));
+  // Planned, not queued yet: the same rule applies.
+  fx.write("lambda.md", mem("lambda", "feedback", "Lambda", "Lambda says to pin the browser version used by the suite."));
+  fx.write("b_note.md", mem("b_note", "user", "B note", "Related: [[lambda]]."));
+  fx.write("hub_pins.md", mem("hub_pins", "reference", "Pins", "- [pin](lambda.md) · [Alpha](alpha.md)"));
+  const q = JSON.parse(ok(["queue", "--json"]).stdout);
+  const topic = (n) => q.topics.find((t) => t.files.some((f) => f.name === n))?.topic;
+  assert.deepEqual([topic("theta.md"), topic("iota.md")], ["hub_testing.md", "hub_testing.md"]);
+  const m = readMemory(fx.memDir, { archived: ["memory-archive/old_hub.md"] });
+  assert.ok(m.files.find((f) => f.name === "theta.md").linkedFrom.includes("old_hub.md"), "the archived hub is read and links to theta");
+  const g = memoryGraph({ mem: m, planned: [], drafts: [] });
+  assert.equal(g.nodes.find((n) => n.id === "theta.md").hub, "hub_testing.md", "the map agrees");
+  const html = fs.readFileSync(/Review: (.*)/.exec(ok(["review"]).stdout)[1], "utf8");
+  const group = /<details class="group" id="q-[^"]*"><summary><span class="name">([^<]*)<\/span>(?:(?!<\/details><details class="group")[\s\S])*?lambda\.md/.exec(html);
+  assert.equal(group?.[1], "hub_pins.md", "the page agrees");
 });
 
 test("merged archives the sources, points their links at the merged file, and commits", () => {

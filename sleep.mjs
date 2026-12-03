@@ -318,18 +318,15 @@ async function restore(flags, args, tx) {
   else console.log(picked.length === 1 ? `Restored ${picked[0].to} to ${picked[0].from}.` : `Restored ${picked.length} files.`);
 }
 
-// The consolidation queue, grouped by the file that links to each memory (a hub, usually), so related lessons can be
-// merged together. A memory nothing in the main folder links to is "unfiled".
-// The consolidation queue grouped by the main file that links to each memory (usually a hub), largest first.
+// The consolidation queue grouped by topic (a hub, usually; see readMemory), largest first, so related lessons can be
+// merged together.
 function queueTopics(ctx, { withPlanned = false } = {}) {
   const planned = withPlanned ? new Set(ctx.cand.consolidate.map((c) => c.name)) : new Set();
   const queued = ctx.live.files.filter((f) => f.area === "consolidate" || (f.area === "main" && planned.has(f.name)));
-  const mainNames = new Set(ctx.live.files.filter((f) => f.area === "main").map((f) => f.name));
   const topics = new Map();
   for (const f of queued) {
-    const topic = f.linkedFrom.filter((n) => mainNames.has(n)).sort()[0] || "unfiled";
-    if (!topics.has(topic)) topics.set(topic, []);
-    topics.get(topic).push({ name: f.name, rel: f.rel, description: f.description, bytes: f.bytes, created: day(f.createdMs), lastUsed: day(ctx.use.of(f).last) });
+    if (!topics.has(f.topic)) topics.set(f.topic, []);
+    topics.get(f.topic).push({ name: f.name, rel: f.rel, description: f.description, bytes: f.bytes, created: day(f.createdMs), lastUsed: day(ctx.use.of(f).last) });
   }
   const list = [...topics].map(([topic, files]) => ({ topic, files: files.sort((a, b) => a.name.localeCompare(b.name)) }))
     .sort((a, b) => (a.topic === "unfiled") - (b.topic === "unfiled") || b.files.length - a.files.length);
