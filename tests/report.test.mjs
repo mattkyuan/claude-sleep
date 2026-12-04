@@ -234,6 +234,34 @@ test("a ledger entry from the old upkeep rule is rescanned while its log exists,
   assert.equal(r.usage.upkeepSessions, 1);
 });
 
+test("lines behind a bare line number are use, and a memory line that starts like one still matches", () => {
+  const fx = fixture();
+  const a = ["The cache key leaves out the region on purpose here", "Purge the edge copy before the origin copy every time"];
+  const b = ["2026-08-01: the importer dropped every row with a comma", "2026-08-02: the exporter kept every row with a comma"];
+  fx.write("MEMORY.md", "# Memory\n");
+  fx.write("alpha.md", mem("alpha", "project", "a", a.join("\n")));
+  fx.write("beta.md", mem("beta", "project", "b", b.join("\n")));
+  fx.write("gamma.md", mem("gamma", "project", "c", "Nobody ever reads this one line about tidy gardens\nNor this other line about very tidy gardens"));
+  fx.session([{ tool: "Bash", input: { command: 'cd mem && grep -hn -A1 cache "$f"' }, result: `12:${a[0]}\n13-${a[1]}` }]);
+  fx.session([{ tool: "Bash", input: { command: "cat $f" }, result: b.join("\n") }]);
+  const used = Object.fromEntries(fx.report().files.map((f) => [f.name, f.usage.sessions]));
+  assert.deepEqual([used["alpha.md"], used["beta.md"], used["gamma.md"]], [1, 1, 0]);
+});
+
+test("a ledger entry from the last rule keeps its exclusions once its log is gone", () => {
+  const fx = fixture();
+  fx.write("MEMORY.md", "# Memory\n");
+  fx.write("alpha.md", mem("alpha", "project", "a", "The cache key leaves out the region on purpose here\nPurge the edge copy before the origin copy every time"));
+  const { file } = fx.session([{ tool: "Read", input: { file_path: path.join(fx.memDir, "alpha.md") }, result: "The cache key leaves out the region on purpose here\nPurge the edge copy before the origin copy every time" }, { tool: "Write", input: { file_path: path.join(fx.memDir, "alpha.md") }, result: "ok" }]);
+  const sessions = () => fx.report().files.find((f) => f.name === "alpha.md").usage.sessions;
+  assert.equal(sessions(), 0);
+  const lf = path.join(fx.state, "ledger.json"), l = JSON.parse(fs.readFileSync(lf, "utf8"));
+  for (const s of Object.values(l.sessions)) s.rule = 2;
+  fs.writeFileSync(lf, JSON.stringify(l));
+  fs.rmSync(file);
+  assert.equal(sessions(), 0);
+});
+
 test("a subagent's reads count for its parent session", () => {
   const fx = fixture(); standard(fx);
   fx.session([{ tool: "Bash", input: { command: "cat eps.md" }, result: EPS }], { sub: "agent-1" });
