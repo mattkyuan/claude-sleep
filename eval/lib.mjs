@@ -34,6 +34,9 @@ export function hashDir(dir) {
   return h.digest("hex");
 }
 
+// The text of one tool_result, whichever of its two shapes it has.
+export const textOf = (r) => (typeof r?.content === "string" ? r.content : (r?.content || []).map((c) => c.text || "").join("\n"));
+
 // --key value pairs; --arm can repeat.
 export function parseFlags(argv) {
   const out = { arm: [], moves: [] };

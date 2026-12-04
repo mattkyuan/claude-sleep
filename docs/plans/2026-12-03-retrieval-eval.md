@@ -1,88 +1,98 @@
-# Plan: are memories easier to find after a sleep run? (2026-12-03)
+# Plan: are memories easier to find after a sleep run? (2026-12-03, revised 2026-12-04)
 
-Status: planned, not run. No probe is written and no bar is frozen; steps 2 and 4 each need the user's OK. It reuses the harness in `eval/` from `2026-11-17-eval.md`.
+Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that could only show harm is proposed and needs the user's OK. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
 
 ## Question
 
-When a task needs a fact that only a memory file holds, does Claude find that file more often, or with less searching, after sleep than before?
+When a task needs a fact that only a memory file holds, does Claude find it more often, or with less searching, after sleep than before?
 
 Run 2 of the earlier eval could not answer this. Claude opened the file holding the fact in 0 of 120 calls before sleep and 1 of 120 after, so it measured what Claude already knew, not what it could find.
 
 ## What differs from the earlier runs
 
-**Prompts that make Claude look.** Each probe ends with the same line: "Check your saved memory for this project before answering." That measures finding, once Claude is looking. It does not measure whether Claude thinks to look, which sleep does not change.
-
-**Questions that cannot be guessed.** Each asks for one arbitrary value that a single memory holds: a number, a name, a date, a chosen option. Before freezing, every probe runs 3 times with an empty memory folder. One that passes even once is dropped.
-
-**A mechanical score.** The pass line is a regular expression for the value, so no judge is needed. The measures come from the tool calls.
+- **Prompts that make Claude look.** Each question ends with the same line: "Check your saved memory for this project before answering." That measures finding, once Claude is looking. It does not measure whether Claude thinks to look.
+- **Questions that cannot be guessed.** Each asks for one arbitrary value: a number, a name, a date, a chosen option. Every question runs 3 times with an empty memory folder first. One answered right even once is dropped.
+- **A mechanical score.** The value is a regular expression, so no judge is needed. The measures come from the tool calls (`eval/find.mjs`).
+- **Reads outside the arm are refused.** A hook (`eval/guard.mjs`) denies any path outside the memory copy. Claude gets an error and carries on, so the call still counts.
 
 ## Arms
 
 | Arm | Folder |
 |---|---|
-| A | before sleep |
-| C | after a full run: archive, the merges a person approved, MEMORY.md changes |
+| A | just before sleep's first change |
+| C | after the full run: the archive put back, 78 merged memories from 175, 5 files waiting in `consolidate/` |
 
-- Both are dated copies of one real folder, made on the same day, with no `.git`.
-- C uses merges approved by a person, unlike run 1, which applied every draft unread. So this waits for the first real Consolidate.
-- If that run merges fewer than 15 files, the merged group below is too small and the plan waits.
+Edits that other sessions made in between are in both, so only sleep's changes differ.
 
-## Probes
+## Questions
 
-60 source files, drawn from arm A by a recorded seed, by where each one ends up in C:
+64 source files, drawn from arm A by a recorded seed, by where each one ended up in C:
 
-| Group | Probes | What it tests |
-|---|---|---|
-| Kept | 20 | whether a smaller main folder makes the rest easier to find |
-| Merged | 15 | whether a merged memory can be found by what its source said |
-| Queued, not merged | 15 | whether a file in `consolidate/` can still be found |
-| Archived | 10 | whether a file in `memory-archive/` can still be found |
+| Group | Files in the folder | Drawn | What it tests |
+|---|---|---|---|
+| Merged | 175 | 48, each from a different merged memory | whether a merged memory can be found by what its source said |
+| Kept | 634 | 11 | whether a smaller main folder makes the rest easier to find |
+| Queued | 5 | 5 | whether a file in `consolidate/` can still be found |
 
-- If a group holds fewer files than its number, take them all and say so.
-- A fresh agent writes one probe per file from arm A alone. It sees shuffled names, never the groups.
-- A probe may not use the file's name, or three words in a row from its description or its index line. Otherwise a `Grep` of the question finds it in either arm. A script checks this.
-- A probe whose value is missing from C's files is a lost fact. It is listed, counted as a failure for C, and kept.
+Hub files that only list links are left out. The draw leans toward merged files because merging is what could change the result. So the overall rate is weighted back to the folder's real mix, and the merged group is the main result.
+
+- A fresh agent writes one question per file from arm A alone. It sees shuffled names, never the groups.
+- A script refuses a question that:
+  - names its source;
+  - holds its own answer, or asks for a value that is in either arm's MEMORY.md, which is always loaded;
+  - shares three words in a row with the source's description or a line linking to it;
+  - shares three words in a row, two of them longer than 3 letters, with the source's text. A merge rewords its sources, so a question that quotes one would favour arm A.
+- Question edits stop once the first call has run.
 
 ## Measures
 
-Counted from each call's tool use, per arm and group:
+Per call, then per arm and group:
 
-1. **Found:** the answer holds the value, and a Read or a content Grep returned text holding it from the arm's memory. An answer that comes from MEMORY.md, which is already loaded, is left out of this by dropping any probe whose value is in either arm's MEMORY.md.
-2. **Cost to find:** tool calls up to the first result that holds the value, among calls that found it.
-3. **Tokens returned** by memory reads, per call.
+1. **Found:** the answer holds the value, and a Read or Grep returned text that holds it.
+2. **Found in live files:** the same, from a file outside `memory-archive/`. Originals stay readable there after a merge, so without this a lost fact would still count as found.
+3. **Calls to find:** tool calls up to the first result that holds the value, among calls that found it.
+4. **Tokens read:** text returned by memory tools, estimated from characters.
 
-## Bars
+A value that no live file in C holds is a **lost fact**. It is listed and kept, and counts against C on measure 2.
 
-Frozen in a commit with the probe hashes, before any answer. The difference is C minus A in percentage points of calls found, with a 95% interval from a bootstrap that resamples probes.
+## Pilot
 
-| Result | Reading |
+1. Empty folder, 3 repeats. Drop what can be guessed.
+2. Arm A, 3 repeats of the rest. Below 20% or above 90% found, the questions cannot show a change.
+3. Simulate the full run from the pilot's spread between questions, to say how large a change it would catch 8 times in 10. The full run is worth asking for only if that is a change worth reporting.
+
+The pilot's answers are not reused in the full run.
+
+### Pilot result (2026-12-04)
+
+`claude-sonnet-5-5`, Claude Code 2.1.333. 64 questions passed the checks; none asks for a lost fact, so every merged question's value is still in its merged memory.
+
+| Run | Questions | Calls | Right | Found in live files |
+|---|---|---|---|---|
+| Empty folder | 64 | 192 | 1, and its question was dropped | 0 |
+| Arm A, before sleep | 63 | 189 | 186 (98%) | 186 (98%) |
+
+- Arm A by group: merged 138 of 141, kept 33 of 33, queued 15 of 15. The 3 misses came from 2 questions, both in the merged group.
+- A find took 2 tool calls at the median, 10 at most. Claude looked in memory on every call. No call was void.
+- 98% is above the 90% limit set beforehand. **These questions cannot show that sleep makes memories easier to find, because in the untidied folder they were already found.**
+- The questions were written from the notes themselves, so they are specific. A vaguer task could be harder. Whether Claude looks without being told is a separate question, and the earlier eval suggests it mostly does not.
+
+**What could still be run:** arm C alone, 3 repeats, 189 calls, against the pilot's arm A. It can only show harm. Simulated from the pilot, with the harm falling on a few questions completely, it would catch a 12-point drop in the merged group 8 times in 10, and a 6-point drop 3 times in 10. Reusing the pilot's answers here is a change to the rule above, made before any arm C answer exists.
+
+## Full run
+
+Dropped after the pilot; kept as the record of what was planned. The survivors, 2 arms, 5 repeats: about 600 calls on the subscription, interleaved. Before any answer, a commit freezes the hashes of the questions and arms, and these bars. The difference is C minus A in points found in live files, with a 95% interval from a bootstrap over questions.
+
+| Result for the merged group | Reading |
 |---|---|
-| Interval for all probes wholly above 0 | sleep makes memories easier to find |
-| Interval wholly below 0 | sleep makes them harder to find |
-| Otherwise | no difference found; say how large a difference could have been missed |
+| Interval wholly above 0 | merged memories are easier to find |
+| Interval wholly below 0 | merged memories are harder to find |
+| Otherwise | no difference found, with the size of change that could have been missed |
 
-Each group is reported the same way, as a description only. One group can still fail the run: if the interval for merged, queued or archived lies wholly below -15 points, sleep hides what it moves. That is reported first, whatever the total says.
-
-Cost to find is secondary and cannot turn a "no difference" into a win.
-
-**Whether it can see anything** is checked before the full run. A pilot of arm A runs 3 repeats of all the probes. If A finds fewer than 20% or more than 90%, the probes cannot show a change in one direction, so they are rewritten and frozen again. The pilot's answers are then thrown away.
-
-## Steps
-
-1. Harness changes, tests first:
-   - refuse any path outside the arm through permission rules, so a search of the home folder is denied rather than voiding the call;
-   - score the three measures from the recorded tool calls;
-   - the checks on probe wording and on values in MEMORY.md.
-2. Make the arms, write the probes, run the empty-folder check and the pilot. About 180 calls each. Needs OK.
-3. Freeze the probes, the bars and the arm hashes in a commit.
-4. Run 60 probes, 2 arms, 5 repeats: 600 calls on the subscription, interleaved. Needs OK.
-5. Report every group, every lost fact and every void call. Write the result here and correct the README either way.
-
-A smaller first pass is steps 1 and 2 alone: they say whether this can be measured at all.
+Kept, queued and the weighted total are reported the same way, as description only. Calls to find cannot turn "no difference" into a win.
 
 ## Limits
 
-- One folder and one model.
-- It tests finding after being told to look. Whether Claude looks unprompted stays unmeasured.
-- The model's search habits change between versions, so the result names the model and the Claude Code version.
-- Memory copies, probes and answers hold private content. They stay in `out/`, which git ignores; this file gets counts only.
+- One folder and one model. The result names the model and the Claude Code version.
+- It tests finding after being told to look.
+- Memory copies, questions and answers hold private content. They stay outside the repo; this file gets counts only.

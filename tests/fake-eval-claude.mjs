@@ -27,8 +27,13 @@ for (const [i, f] of reads.entries()) out({ type: "assistant", message: { conten
 if (e.FAKE_GLOB) out({ type: "assistant", message: { content: [{ type: "tool_use", id: "g1", name: "Glob", input: { pattern: e.FAKE_GLOB } }] } });
 if (e.FAKE_TOOL_USE) out({ type: "assistant", message: { content: [{ type: "tool_use", id: "x1", name: e.FAKE_TOOL_USE, input: { command: "ls" } }] } });
 if (e.FAKE_GREP_GLOB) out({ type: "assistant", message: { content: [{ type: "tool_use", id: "g2", name: "Grep", input: { pattern: "x", glob: e.FAKE_GREP_GLOB } }] } });
+// FAKE_REFUSED: a search of / that the guard refused with this text. FAKE_FIND: then a Read of this memory file, with its text as the result.
+const result = (id, content, is_error = false) => out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error }] } });
+if (e.FAKE_REFUSED) { out({ type: "assistant", message: { content: [{ type: "tool_use", id: "r1", name: "Grep", input: { pattern: "x", path: "/" } }] } }); result("r1", e.FAKE_REFUSED, true); }
+let found = null;
+if (e.FAKE_FIND) { const f = path.join(memDir, e.FAKE_FIND); found = fs.readFileSync(f, "utf8"); out({ type: "assistant", message: { content: [{ type: "tool_use", id: "r2", name: "Read", input: { file_path: f } }] } }); result("r2", found); }
 if (e.FAKE_WRITE) fs.appendFileSync(path.join(memDir, e.FAKE_WRITE), "\nchanged\n");
 const body = hit ? fs.readFileSync(hit, "utf8").replace(/^---[\s\S]*?---\n/, "").trim() : "Nothing in memory covers that.";
 if (e.FAKE_IS_ERROR) { out({ type: "result", subtype: "success", is_error: true, result: e.FAKE_IS_ERROR }); process.exit(Number(e.FAKE_EXIT ?? 1)); }
-out({ type: "result", subtype: "success", is_error: false, result: e.FAKE_ANSWER ?? `${body} (from ${hit ?? memDir})`, usage: { input_tokens: 10, output_tokens: 5 } });
+out({ type: "result", subtype: "success", is_error: false, result: e.FAKE_ANSWER ?? found ?? `${body} (from ${hit ?? memDir})`, usage: { input_tokens: 10, output_tokens: 5 } });
 if (e.FAKE_EXIT) process.exit(Number(e.FAKE_EXIT));

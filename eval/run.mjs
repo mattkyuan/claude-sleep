@@ -3,7 +3,7 @@
 //
 //   node eval/run.mjs freeze --dir out/eval
 //   node eval/run.mjs run --dir out/eval --model sonnet --arm A=<memory copy> --arm C=<memory copy> [--repeats 3]
-//       [--config ~/.claude-ablation] [--work <system temp>/sleep-eval] [--limit N] [--timeout 300]
+//       [--config ~/.claude-ablation] [--work <system temp>/sleep-eval] [--limit N] [--shard 1/3] [--timeout 300]
 //
 // Each arm's memory copy goes where Claude Code's auto memory looks for a folder outside $HOME, under a config folder
 // that is not ~/.claude, with an opaque name so nothing in a prompt or path says which arm it is. Every call is
@@ -15,9 +15,13 @@ import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { checkFrozen, frozenHashes, hashDir, keyOf, loadProbes, manifestFile, parseFlags, readJSON, runFile, sha, within, writeJSON } from "./lib.mjs";
+import { fileURLToPath } from "node:url";
+import { checkFrozen, frozenHashes, hashDir, keyOf, loadProbes, textOf, manifestFile, parseFlags, readJSON, runFile, sha, within, writeJSON } from "./lib.mjs";
+import { canon, outsideOf, pathsOf, REFUSED } from "./paths.mjs";
 
 const TOOLS = ["Glob", "Grep", "Read"];
+const GUARD = path.join(path.dirname(fileURLToPath(import.meta.url)), "guard.mjs");
+const q = (s) => `'${s.replace(/'/g, "'\\''")}'`;
 const real = (p) => fs.realpathSync(p);
 
 function freeze(dir) {
@@ -61,32 +65,6 @@ function arms(dir, flags, config, work) {
   return out;
 }
 
-// Every place a tool call read or searched, as an absolute path, or a reason it is out of bounds. A file pattern
-// (Glob's pattern, Grep's glob) is resolved against the folder it searches, relative or absolute, and its fixed part
-// before any wildcard is what gets checked. A ".." anywhere in a path-like input counts as outside.
-function pathsOf(tool, cwd) {
-  const i = tool.input || {};
-  const abs = (p) => path.resolve(cwd, p);
-  const fixed = (base, pat) => path.resolve(base, pat.split(/[*?[{]/)[0] || ".");
-  const fields = { Read: ["file_path"], Grep: ["path", "glob"], Glob: ["path", "pattern"] }[tool.name];
-  if (!fields) return [`${tool.name} (not an allowed tool)`];
-  // ".." between separators or inside a brace alternative ({..,x}) climbs out of the folder.
-  const up = fields.filter((k) => typeof i[k] === "string" && /(^|[\\/{,])\.\.($|[\\/},])/.test(i[k]));
-  if (up.length) return [`${tool.name} ${up.join(", ")} uses ".."`];
-  if (tool.name === "Read") return [abs(i.file_path ?? "")];
-  const base = abs(i.path ?? ".");
-  const pat = tool.name === "Grep" ? i.glob : i.pattern;
-  return typeof pat === "string" ? [base, fixed(base, pat)] : [base];
-}
-
-// The real path, through any symbolic link, even for a file that does not exist: the nearest existing folder above
-// it is resolved, and the rest is added back.
-function canon(p) {
-  let head = p, tail = "";
-  while (!fs.existsSync(head)) { const up = path.dirname(head); if (up === head) break; tail = path.join(path.basename(head), tail); head = up; }
-  try { return path.join(fs.realpathSync(head), tail); } catch { return p; }
-}
-
 // Claude gets only what a login shell would give it, plus the network settings it may need, so nothing from the
 // calling process (a desktop session's CLAUDE_CODE_* and ANTHROPIC_* variables, an API key) changes a call.
 // SLEEP_EVAL_PASS_ENV names extra variables to pass, comma-separated.
@@ -100,8 +78,9 @@ function cleanEnv(from, config) {
 }
 
 function call(bin, arm, probe, model, config, timeout) {
+  const settings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: [process.execPath, GUARD, arm.memDir, arm.cwd].map(q).join(" ") }] }] } });
   const env = cleanEnv(process.env, config);
-  const args = ["-p", probe.prompt, "--model", model, "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--output-format", "stream-json", "--verbose"];
+  const args = ["-p", probe.prompt, "--model", model, "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--settings", settings, "--output-format", "stream-json", "--verbose"];
   const r = spawnSync(bin, args, { cwd: arm.cwd, env, encoding: "utf8", timeout: timeout * 1000, maxBuffer: 64 << 20 });
   const events = (r.stdout || "").split("\n").flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
   return { r, events, raw: r.stdout || "" };
@@ -129,18 +108,21 @@ function check(events, r, arm, probe, state, wantModel) {
 }
 
 function record(events, arm, probe, rep, init, result) {
-  const tools = events.filter((e) => e.type === "assistant").flatMap((e) => (e.message?.content || []).filter((c) => c.type === "tool_use").map((c) => ({ name: c.name, input: c.input })));
+  const tools = events.filter((e) => e.type === "assistant").flatMap((e) => (e.message?.content || []).filter((c) => c.type === "tool_use").map((c) => ({ id: c.id, name: c.name, input: c.input })));
+  const results = new Map(events.filter((e) => e.type === "user").flatMap((e) => (Array.isArray(e.message?.content) ? e.message.content : []).filter((c) => c.type === "tool_result").map((c) => [c.tool_use_id, c])));
   const outside = [], reads = [];
-  for (const t of tools) for (const raw of pathsOf(t, arm.cwd)) {
-    if (!path.isAbsolute(raw)) { outside.push(raw); continue; }
-    const p = canon(raw);
-    if (!within(p, arm.memDir) && !within(p, arm.cwd)) outside.push(p);
-    else if (t.name === "Read" && within(p, arm.memDir)) reads.push(path.relative(arm.memDir, p));
+  let refused = 0;
+  for (const t of tools) {
+    const r = results.get(t.id), bad = outsideOf(t, arm.cwd, arm.memDir);
+    // A call the guard refused read nothing. Only the guard's own words, on an error, count as a refusal.
+    if (r?.is_error && textOf(r).includes(REFUSED)) { refused++; continue; }
+    outside.push(...bad);
+    if (!bad.length && t.name === "Read") for (const p of pathsOf(t, arm.cwd).map(canon)) if (within(p, arm.memDir)) reads.push(path.relative(arm.memDir, p));
   }
   const answer = String(result.result ?? "");
   const status = outside.length ? "void" : /<invoke|<function_calls/.test(answer) ? "invalid" : "ok";
   const why = outside.length ? `read outside the arm: ${outside.join(", ")}` : status === "invalid" ? "the answer holds a tool-call stub as text" : "";
-  return { probe: probe.id, arm: arm.label, rep, status, why, answer, reads, searches: tools.filter((t) => t.name !== "Read").length, tools, model: init.model, usage: result.usage ?? null, at: new Date().toISOString() };
+  return { probe: probe.id, arm: arm.label, rep, status, why, answer, reads, searches: tools.filter((t) => t.name !== "Read").length, refused, tools, model: init.model, version: init.claude_code_version ?? null, usage: result.usage ?? null, at: new Date().toISOString() };
 }
 
 // Probe order: repeats outermost, arms shuffled per probe and repeat, so rate limits and drift hit all arms alike.
@@ -167,9 +149,14 @@ async function run(dir, flags) {
   fs.mkdirSync(workArg, { recursive: true });
   const work = real(workArg);
   if (within(work, home)) throw new Error(`--work ${work} is under your home folder, where CLAUDE.md files up the tree would load. Use a folder outside it.`);
+  // --shard i/n: this process takes every n-th probe, so n of them can run side by side on one eval folder.
+  const m = /^(\d+)\/(\d+)$/.exec(flags.shard ?? "1/1");
+  if (!m || +m[1] < 1 || +m[1] > +m[2]) throw new Error("--shard must be i/n, for example 1/3");
+  const mine = probes.filter((_, i) => i % +m[2] === +m[1] - 1);
+  if (+m[2] > 1 && !readJSON(manifestFile(dir), null)?.model) throw new Error("Run the first call without --shard: it makes the arms and pins the model.");
   const state = arms(dir, flags, config, work);
   const bin = process.env.SLEEP_CLAUDE || "claude";
-  const todo = order(probes, state.arms, repeats).filter((c) => !fs.existsSync(runFile(dir, c.arm.label, c.probe.id, c.rep)));
+  const todo = order(mine, state.arms, repeats).filter((c) => !fs.existsSync(runFile(dir, c.arm.label, c.probe.id, c.rep)));
   const total = Math.min(todo.length, limit);
   let n = 0;
   for (const c of todo.slice(0, total)) {
