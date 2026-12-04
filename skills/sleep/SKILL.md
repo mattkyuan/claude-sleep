@@ -1,7 +1,7 @@
 ---
 name: sleep
 description: Memory upkeep for Claude Code's auto memory. Shows which memory files the agent actually uses, checks the folder against best practices, archives memories that go unused, and merges unused feedback memories into fewer, sharper ones. Use when the user asks to tidy, clean up, audit, consolidate or "sleep" their memory, or asks which memories are used.
-argument-hint: "[report | open | archive | consolidate [topic] | restore <file> | undo | recover | schedule | stats]"
+argument-hint: "[report | open | archive | consolidate [topic] | restore <file> | keep <file> | undo | recover | schedule | stats]"
 allowed-tools:
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/sleep.mjs" report)
   - Bash(node "${CLAUDE_PLUGIN_ROOT}/sleep.mjs" archive)
@@ -35,7 +35,7 @@ Pick the flow from the arguments. With none, run **report**, then offer archive 
 ## Hard rules
 
 - Never move, rename or delete a memory file yourself (no `mv`, `rm`, `git`). Only the command line moves files, so every move is recorded, committed and reversible.
-- Ask before every change: `archive --apply`, each merge, `restore`, `undo`, `recover`. Use AskUserQuestion.
+- Ask before every change: `archive --apply`, each merge, `restore`, `keep`, `undo`, `recover`. Use AskUserQuestion.
 - Memory is the user's private data. Don't send it anywhere. In chat, show excerpts and proposed text, not whole folders.
 - If the command line reports an error, tell the user what it said. Don't work around it.
 - Write is for merge drafts in the drafts folder (**consolidate**), and nothing else. Never write or edit inside the memory folder, except collapsing hub links in **consolidate** step 7 after the user agrees; the command line moves an approved draft in. Don't fix failing checks, frontmatter or descriptions yourself; list them for the user, who can ask for a fix separately.
@@ -90,6 +90,10 @@ Run `open`. It starts the review page in the background, or reuses one already r
 ## restore
 
 Confirm with the user, then run `restore <file>` for one moved file. To take back a whole step, a merge included, run `undo --list` to show it, confirm, then `undo`.
+
+## keep
+
+For a memory the user wants left alone even if unused, such as work waiting its turn. Confirm, then run `keep <file>`. If sleep already moved the file, this puts it back first. `keep` alone lists the kept files; `keep <file> --off` lets sleep decide again.
 
 ## recover
 

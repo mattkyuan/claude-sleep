@@ -32,6 +32,8 @@ Usage:
   sleep report [options]          inventory, usage, checks and what could move; changes nothing
   sleep archive [options]         show what would move; with --apply, move it
   sleep restore <file> [options]  put a moved file back where it was, links and all (--all: every moved file)
+  sleep keep [<file>] [--off]     never move this file, and put it back first if sleep moved it; --off lets sleep
+                                  decide again; with no file, lists what you keep
   sleep schedule [--every daily|weekly|monthly] [--day D] [--at HH:MM] [--mode report|archive] [--off]
                                   run sleep on its own (report only unless --mode archive); no flags shows it
   sleep review [--open]           a local page with every proposed move, link edit and merge draft; changes nothing
@@ -166,7 +168,7 @@ async function context(flags) {
   // A flag wins over config.json, which wins over the default.
   const days = flags.days != null ? Number(flags.days) : config.days ?? DEFAULTS.days;
   if (!Number.isInteger(days) || days < 1) throw new Error("--days must be a whole number of days");
-  const opt = { ...DEFAULTS, days };
+  const opt = { ...DEFAULTS, days, kept: new Set(Object.keys(loadKept(state))) };
   const movesFile = path.join(state, "moves.json");
   const moves = loadMoves(movesFile);
 
@@ -316,6 +318,37 @@ async function restore(flags, args, tx) {
   record(ctx, "restore", { restored: picked.map((m) => m.name) });
   if (flags.json) process.stdout.write(JSON.stringify({ restored: picked, commit: hash }, null, 2) + "\n");
   else console.log(picked.length === 1 ? `Restored ${picked[0].to} to ${picked[0].from}.` : `Restored ${picked.length} files.`);
+}
+
+// keep.json: files the user chose to keep, by name, with when. Sleep never plans a move for one.
+const keptFile = (state) => path.join(state, "keep.json");
+function loadKept(state) { try { const v = JSON.parse(fs.readFileSync(keptFile(state), "utf8")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch { return {}; } }
+const saveKept = (state, v) => writeAtomic(keptFile(state), JSON.stringify(v, null, 2) + "\n");
+// What keep can put back: files sleep moved that still wait in Archive or Consolidate. A merge is taken back with undo.
+const movedFiles = (memDir, moves) => moves.filter((m) => m.status === "active" && m.kind !== "merged" && fs.existsSync(path.join(memDir, m.to)));
+
+function listKept(flags) {
+  const names = Object.keys(loadKept(locate(flags).state)).sort();
+  if (flags.json) { process.stdout.write(JSON.stringify(names, null, 2) + "\n"); return; }
+  console.log(names.length ? `You keep ${names.length} file(s):\n${names.map((x) => `  ${x}`).join("\n")}` : "You keep no files. Keep one with: sleep keep <file>");
+}
+
+async function keep(flags, args, tx) {
+  const { state, memDir } = locate(flags);
+  if (args.length !== 1) throw new Error("Usage: sleep keep <file> [--off]");
+  const name = args[0];
+  if (flags.off) {
+    const all = loadKept(state);
+    if (!Object.hasOwn(all, name)) throw new Error(`${name} is not on your keep list.`);
+    delete all[name]; saveKept(state, all);
+    console.log(`Sleep decides about ${name} again.`);
+    return;
+  }
+  const moved = movedFiles(memDir, loadMoves(path.join(state, "moves.json"))).find((m) => m.name === name);
+  if (!moved && (!safeRel(name) || name.includes("/") || name === INDEX || !fs.existsSync(path.join(memDir, name)))) throw new Error(`No memory named ${name} that sleep can keep. For a merged one, use: sleep undo`);
+  if (moved) await restore(flags, [moved.to], tx);
+  saveKept(state, { ...loadKept(state), [name]: new Date().toISOString() });
+  console.log(`Sleep will not move ${name}. Change that with: sleep keep ${name} --off`);
 }
 
 // The consolidation queue grouped by topic (a hub, usually; see readMemory), largest first, so related lessons can be
@@ -495,7 +528,7 @@ function readDrafts(ctx) {
       const f = ctx.live.files.find((x) => x.name === sn || x.rel === sn);
       const want = meta[name]?.sources?.[sn];
       const changed = !!(want && f && hashText(fs.readFileSync(path.join(ctx.memDir, f.rel), "utf8")) !== want);
-      return { name: sn, queued: f?.area === "consolidate", planned: !!f && f.area === "main" && ctx.cand.consolidate.some((c) => c.name === sn), changed, description: f?.description, body: f?.body, bytes: f?.bytes || 0 };
+      return { name: sn, kept: ctx.opt.kept.has(sn), queued: f?.area === "consolidate", planned: !!f && f.area === "main" && ctx.cand.consolidate.some((c) => c.name === sn), changed, description: f?.description, body: f?.body, bytes: f?.bytes || 0 };
     });
     const facts = checkFacts(text, sources.map((s) => s.body || ""));
     return { name, topic: meta[name]?.topic || "other", stale: sources.filter((s) => s.changed).map((s) => s.name), note: notes[name]?.note || "", noteOpen: !!open[name], description: typeof fm.description === "string" ? fm.description : "", body: text.replace(SOURCES_LINE, ""), sources, facts, beforeBytes: sources.reduce((a, x) => a + x.bytes, 0), afterBytes: Buffer.byteLength(text.replace(SOURCES_LINE, "")) };
@@ -536,6 +569,8 @@ function reviewData(ctx, planned, purge) {
     edits: planned.length ? linkEdits(ctx.memDir, planned) : [],
     hint: { add: planned.length > 0 && !hasHint(ctx.memDir), present: hasHint(ctx.memDir), line: HINT },
     drafts: readDrafts(ctx),
+    kept: ctx.live.files.filter((f) => f.area === "main" && ctx.opt.kept.has(f.name)).map((f) => ({ name: f.name, description: f.description, body: f.body })),
+    moved: movedFiles(ctx.memDir, ctx.moves).map((m) => ({ ...m, description: ctx.mem.files.find((f) => f.rel === m.to)?.description, body: body(m.to) })),
     queued: ctx.live.files.filter((f) => f.area === "consolidate").length,
     topics: queueTopics(ctx, { withPlanned: true }).list.map((t) => ({ topic: t.topic, count: t.files.length })),
     keep: Math.max(0, ctx.live.files.filter((f) => f.area === "main" && f.name !== "MEMORY.md").length - planned.length),
@@ -827,6 +862,16 @@ async function serveReview(flags) {
       try { const r = await runCli(["index-apply", "--changes", tmp, ...pass]); if (r.code !== 0) fail(r); return { message: r.out.trim() }; }
       finally { fs.rmSync(tmp, { force: true }); }
     },
+    // Keeps one file for good (putting it back first if sleep moved it), or lets sleep decide about it again.
+    async "/keep"(body) {
+      if (job?.state === "running" && job.kind === "apply") throw new Error("Something is being applied. Try again once it finishes.");
+      const { pass } = pick(body?.project);
+      const name = String(body?.name || "");
+      if (!name.endsWith(".md") || name.startsWith("-") || name.includes("/")) throw new Error("No such memory.");
+      const r = await runCli(["keep", name, ...(body?.keep === false ? ["--off"] : []), ...pass]);
+      if (r.code !== 0) fail(r);
+      return { message: r.out.trim().split("\n").pop().replace(/ Change that with: .*$/, "") };
+    },
     // Takes back sleep's last step (one Apply counts as one), through the command line.
     async "/undo"(body) {
       if (job?.state === "running") throw new Error("Something is running. Undo once it finishes.");
@@ -1075,10 +1120,11 @@ function undo(flags, tx) {
 async function main() {
   const { cmd, args, flags } = parse(process.argv.slice(2));
   if (!cmd || cmd === "help" || cmd === "--help" || cmd === "-h" || flags.help) { process.stdout.write(HELP); return; }
-  if (!["restore", "merged"].includes(cmd) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
+  if (!["restore", "merged", "keep"].includes(cmd) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
   if (cmd === "report") return report(flags);
   if (cmd === "archive") return flags.apply ? change(flags, "archive", (tx) => archive(flags, tx)) : archive(flags);
   if (cmd === "restore") return change(flags, "restore", (tx) => restore(flags, args, tx));
+  if (cmd === "keep") return args.length || flags.off ? change(flags, "keep", (tx) => keep(flags, args, tx)) : listKept(flags);
   if (cmd === "recover") return change(flags, "recover");
   if (cmd === "queue") return queue(flags);
   if (cmd === "stats") return stats(flags);

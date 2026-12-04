@@ -81,6 +81,7 @@ Every memory file is in one of three places, the three floors of the map:
 | `/sleep archive` | Shows the moves, then moves them once you agree |
 | `/sleep consolidate` | Merges queued lessons one topic at a time; you approve each merged memory |
 | `/sleep restore <file>` | Puts a moved file back |
+| `/sleep keep <file>` | Never moves a file, and puts it back first if sleep moved it |
 | `/sleep undo` | Takes back sleep's last step |
 | `/sleep schedule` | Runs sleep on its own, weekly by default and report only |
 | `/sleep stats` | How well sleep is doing over time |
@@ -114,6 +115,7 @@ node sleep.mjs archive --apply --project ~/code/my-project
 | `report` | Inventory, usage, checks, what could move, and moved files that were read again. Leaves memory unchanged; it updates sleep's own usage records. |
 | `archive` | Shows what would move. With `--apply`, moves it. |
 | `restore <file>` | Puts a moved file back where it was, links and all. `--all` restores every moved file; to take back a merge, use `undo`. |
+| `keep <file> [--off]` | Never move this file, for work that is waiting its turn. If sleep already moved it, it goes back first, links and all. `--off` lets sleep decide again; with no file, lists what you keep. On the served page: **Always keep**, or **Put back and keep** under Take back. |
 | `undo [--list]` | Takes back sleep's last step (one Apply from the page is one step): reverts its commits and puts the moves list and any used-up draft back. `--list` shows the steps, newest first. |
 | `recover` | Puts back a change that was interrupted part way. The next command that changes memory does this by itself. |
 | `queue` | What is in Consolidate, grouped by the hub that links to each memory |
@@ -144,6 +146,8 @@ node sleep.mjs archive --apply --project ~/code/my-project
 | `project` | Yes, and nothing protected links to it | `memory/memory-archive/` |
 | `feedback` | Yes | `memory/consolidate/`, to be merged. Once merged, the original goes to the archive. Never purged |
 | `user`, anything MEMORY.md links to | Never moves | |
+
+Two things override the table. A memory with an `open:` line in its frontmatter, such as `open: "#12 template not designed yet"`, never moves while the line is there: unused is not the same as finished. A file you chose to keep (`sleep keep <file>`) never moves either.
 
 - Links to a moved file are rewritten, not deleted, so a line that lists several memories keeps its context.
 - A queued file that no merge takes stays in `consolidate/`, still searchable, for as long as you like. If the agent reads it there, the next report lists it with the command that puts it back.
