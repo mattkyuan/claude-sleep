@@ -7,7 +7,7 @@ import { readMemory, INDEX } from "./lib/memory.mjs";
 import { usage, loadLedger, saveLedger } from "./lib/usage.mjs";
 import { DEFAULTS, checks, candidates } from "./lib/checks.mjs";
 import { writeReport } from "./lib/report.mjs";
-import { loadMoves, saveMoves, writeAtomic, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, linkEdits, hasHint, HINT } from "./lib/archive.mjs";
+import { loadMoves, saveMoves, writeAtomic, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, withSlugs, linkEdits, hasHint, HINT } from "./lib/archive.mjs";
 import { ensureRepo, commitAll } from "./lib/git.mjs";
 import { loadSteps, saveSteps, snapshot, movesDiff, rewindMoves, nextGroup, inHistory, pathsOf, revertAll, datesOf, movedBy, putDatesBack } from "./lib/undo.mjs";
 import { lock, openJournal, recover, interrupted } from "./lib/journal.mjs";
@@ -341,6 +341,20 @@ async function queue(flags) {
   for (const t of list) console.log(`  ${t.topic}: ${t.files.length}`);
 }
 
+// Every slug an earlier merge retired, and the slug of the memory that now holds it, following merges of merges.
+function mergedSlugs(ctx, slugOf) {
+  const past = ctx.moves.filter((m) => m.kind === "merged" && m.status === "active" && m.into), next = new Map(past.map((m) => [m.name, m.into]));
+  const here = (rel) => fs.existsSync(path.join(ctx.memDir, rel)), out = new Map();
+  for (const m of past) {
+    let to = m.into;
+    for (let i = 0; i < past.length && !here(to) && next.has(to); i++) to = next.get(to);
+    if (!here(to)) continue;
+    const slug = slugOf(to).at(-1);
+    for (const s of [path.basename(m.name, ".md"), ...(here(m.to) ? slugOf(m.to) : [])]) if (!here(`${s}.md`)) out.set(s, slug);
+  }
+  return out;
+}
+
 // Records a merge the skill wrote: the merged memory is already in the folder; its queued sources move to the archive,
 // links to them now point at the merged memory, and one commit holds the whole merge.
 async function merged(flags, sources, tx) {
@@ -371,9 +385,10 @@ async function merged(flags, sources, tx) {
   if (usedDraft) tx.draft(usedDraft); else tx.claim(path.join(ctx.memDir, into));
   // An approved draft moves into memory without the line that named its sources.
   if (loadNotes(ctx.state)[into]) saveNote(ctx.state, into, "");
-  if (!fs.existsSync(path.join(ctx.memDir, into))) { tx.write(path.join(ctx.memDir, into), fs.readFileSync(draft, "utf8").replace(SOURCES_LINE, ""), null); fs.unlinkSync(draft); }
-  // Slugs the sources answer to (file name and frontmatter name), read before they move.
+  // Slugs a memory answers to (file name and frontmatter name); for the sources, read before they move.
   const slugOf = (rel) => { const t = fs.readFileSync(path.join(ctx.memDir, rel), "utf8"); const n = /^name:\s*["']?([^\s"']+)/m.exec(t.slice(0, 600)); return [path.basename(rel, ".md"), n && n[1]].filter(Boolean); };
+  // The draft was written before any merge since, so its links to a memory merged meanwhile follow that merge.
+  if (!fs.existsSync(path.join(ctx.memDir, into))) { tx.write(path.join(ctx.memDir, into), withSlugs(fs.readFileSync(draft, "utf8").replace(SOURCES_LINE, ""), mergedSlugs(ctx, slugOf)), null); fs.unlinkSync(draft); }
   const mergedSlug = slugOf(into).at(-1);
   const slugMap = new Map(picked.flatMap((m) => slugOf(m.to).map((sl) => [sl, mergedSlug])));
   const held = heldLinks(ctx.memDir, targets);

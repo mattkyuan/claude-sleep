@@ -92,6 +92,27 @@ test("a source counts as unchanged when an earlier merge in the same Apply redir
   assert.ok(exists("merged_rules.md"));
 });
 
+test("a draft's [[slug]] links follow memories merged after it was written, through a second merge too", () => {
+  const { fx, flags } = setup();
+  const ok = (args) => { const r = fx.run([...args, ...flags]); assert.equal(r.status, 0, r.stderr); };
+  const draft = (name, text) => { fs.mkdirSync(path.join(fx.state, "drafts"), { recursive: true }); fs.writeFileSync(path.join(fx.state, "drafts", `${name}.md`), mem(`${name}-slug`, "feedback", name, text)); };
+  const read = (n) => fs.readFileSync(path.join(fx.memDir, n), "utf8");
+  fx.write("kappa.md", mem("kappa-name", "feedback", "Kappa", "Kappa says to sort the support inbox by age."));
+  ok(["archive", "--apply"]);
+  draft("one", "Suite rules say the slow browser suite runs only on the merge queue, and a flaky test is retried once."); draft("two", "See [[theta|slow]], [[iota]], [[kappa-name]] and [[alpha]].");
+  ok(["merged", "--into", "one.md", "theta.md", "iota.md"]);
+  fx.write("iota.md", mem("iota", "feedback", "A new iota", "A new memory under the old name."), 0);
+  ok(["merged", "--into", "two.md", "zeta.md"]);
+  assert.match(read("two.md"), /See \[\[one-slug\|slow\]\], \[\[iota\]\], \[\[kappa-name\]\] and \[\[alpha\]\]/);
+  // one.md is itself queued and merged later: a link to theta goes to where its text is now.
+  const old = new Date(Date.now() - 90 * 864e5); fs.utimesSync(path.join(fx.memDir, "one.md"), old, old);
+  ok(["archive", "--apply"]);
+  draft("three", "Wider rules."); draft("four", "See [[theta]] and [[one-slug]].");
+  ok(["merged", "--into", "three.md", "one.md"]);
+  ok(["merged", "--into", "four.md", "kappa.md"]);
+  assert.match(read("four.md"), /See \[\[three-slug\]\] and \[\[three-slug\]\]/);
+});
+
 test("Apply cannot be stopped halfway, so no second job starts while it runs", async (t) => {
   const { fx, flags, env } = setup();
   const { act } = await serve(t, flags, fx, env);
