@@ -78,7 +78,29 @@ test("a failed claude run fails the job with its message", async (t) => {
   await act("/draft", { topic: "hub_tests.md" });
   const job = await finish(act);
   assert.equal(job.state, "failed");
-  assert.match(job.message, /Not logged in/);
+  assert.match(job.message, /signed out\. Run claude auth login/);
+});
+
+for (const [name, error, want] of [
+  ["an expired sign-in", "Failed to authenticate: this login reached its time limit and cannot be renewed.", "Claude Code is signed out. Run claude auth login in a terminal, then try again."],
+  ["no sign-in", "Not logged in \u00b7 Please run /login", "Claude Code is signed out. Run claude auth login in a terminal, then try again."],
+  ["any other error", "You've hit your weekly limit.", "You've hit your weekly limit."],
+]) {
+  test(`${name} is reported in plain words, not as the command's raw JSON`, async (t) => {
+    const { fx, flags, env } = setup();
+    const { act } = await serve(t, flags, fx, { ...env("failjson"), FAKE_ERROR: error });
+    await act("/draft", { topic: "hub_tests.md" });
+    const job = await finish(act);
+    assert.equal(job.state, "failed");
+    assert.equal(job.message, want);
+  });
+}
+
+test("a claude run that exits with an error fails the job even when its JSON does not say so", async (t) => {
+  const { fx, flags, env } = setup();
+  const { act } = await serve(t, flags, fx, { ...env("failjson"), FAKE_NOT_ERROR: "1", FAKE_ERROR: "Stopped early." });
+  await act("/draft", { topic: "hub_tests.md" });
+  assert.equal((await finish(act)).message, "Stopped early.");
 });
 
 test("one job at a time, only topics in the queue, and no merge while a job runs", async (t) => {

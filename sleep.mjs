@@ -618,11 +618,13 @@ async function serveReview(flags) {
     }
     saveMeta(loc.state, meta);
   };
+  // The claude command puts its reason in the JSON's "result" even when it exits with an error.
   const answerOf = (r) => {
-    if (r.code !== 0) throw new Error((r.err || r.out).trim().split("\n").pop() || `claude exited with ${r.code}.`);
-    let j; try { j = JSON.parse(r.out); } catch { throw new Error("claude did not answer in JSON."); }
-    if (j.is_error) throw new Error(String(j.result || "claude reported an error."));
-    return String(j.result || "");
+    let j = null; try { j = JSON.parse(r.out); } catch {}
+    if (r.code === 0 && !j) throw new Error("claude did not answer in JSON.");
+    if (r.code === 0 && !j.is_error) return String(j.result || "");
+    const why = j ? String(j.result || "claude reported an error.") : (r.err || r.out).trim().split("\n").pop() || `claude exited with ${r.code}.`;
+    throw new Error(/failed to authenticate|not logged in|run \/login/i.test(why) ? "Claude Code is signed out. Run claude auth login in a terminal, then try again." : why);
   };
   const used = (fn) => async (...a) => { lastUsed = Date.now(); try { return await fn(...a); } finally { lastUsed = Date.now(); } };
   const draftNamed = (loc, v) => { const d = String(v || ""); if (!DRAFT_NAME.test(d) || !fs.existsSync(path.join(loc.state, "drafts", d))) throw new Error("No such draft."); return d; };

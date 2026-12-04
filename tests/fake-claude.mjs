@@ -34,6 +34,8 @@ else if (mode === "index") {
   const e = process.env, old = e.FAKE_OLD_MATCH ? input.split("\n").find((l) => l.includes(e.FAKE_OLD_MATCH)) : e.FAKE_OLD;
   out = `<<<CHANGE ${e.FAKE_KIND || "shorten"}>>>\nreason: ${e.FAKE_REASON ?? "Closed topic."}\n${e.FAKE_HUB ? `hub: ${e.FAKE_HUB}\n` : ""}old: ${old}\nnew: ${e.FAKE_NEW ?? ""}\n${e.FAKE_ADD ? `add: ${e.FAKE_ADD}\n` : ""}<<<END>>>`;
 }
+// The real command answers in JSON on stdout when it fails, with the reason in "result", and exits 1.
+else if (mode === "failjson") { process.stderr.write("Some warning.\n"); process.stdout.write(JSON.stringify({ usage: { input_tokens: 0 }, is_error: !process.env.FAKE_NOT_ERROR, result: process.env.FAKE_ERROR, type: "result", uuid: "u" })); process.exit(1); }
 else if (mode === "fail") { process.stderr.write("Not logged in.\n"); process.exit(1); }
 if (process.env.FAKE_LOGDIR) fs.writeFileSync(path.join(process.env.FAKE_LOGDIR, `${process.pid}.json`), JSON.stringify({ start, end: Date.now(), batch }));
 process.stdout.write(JSON.stringify({ type: "result", is_error: false, result: out }));
