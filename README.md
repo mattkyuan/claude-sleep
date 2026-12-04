@@ -12,10 +12,10 @@
 claude-sleep reads **Claude Code's memory folder** against **your session logs** to see which memories the agent actually uses, so you can:
 
 - See which memory files get read, and which nothing has touched in 60 days.
-- Archive stale project notes, and have Claude merge repeated lessons into fewer files that you approve one by one.
+- Archive stale project notes, and have Claude merge repeated lessons into fewer files, once you approve them.
 - Take any step back: every change is a git commit in the memory folder.
 
-On a test copy of one real folder of about 800 memory files, Claude merged 136 of the unused ones into 60. Those merges were applied unread, as a worst case; no one has yet approved a batch on a live folder.
+On the author's own folder of 836 memory files, Claude merged 175 unused ones into 78. That made the files Claude reads first 2% smaller, so expect a tidier folder, not a faster agent. The numbers, including a mistake that led to the `open:` rule, are in [How well it works](#how-well-it-works).
 
 ![Demo review page: merge drafts on the left, the memory folder in 3D on the right](docs/screenshot.jpg)
 
@@ -180,7 +180,7 @@ Claude Code has its own memory consolidation, auto-dream. It runs in the backgro
 | Decides by | Which memory files the agent actually read, counted from session logs | Claude's reading of recent sessions |
 | Before a change | A report and a review page; asks each time, unless scheduled to archive | Writes directly |
 | Unused files | Moved to `memory-archive/`, still readable | Edited, merged or deleted in place |
-| Merges | Drafted by Claude, approved by you one by one | Made by Claude |
+| Merges | Drafted by Claude, shown beside their sources, applied only if you tick them | Made by Claude |
 | Undo | Every change is a git commit: `undo`, `restore <file>` | None found |
 | Cost | Counting and moving use no model; only merges do | A Claude run each pass |
 
@@ -195,9 +195,16 @@ To check whether Claude still applies its memory after a run, `eval/` holds a be
 Result so far, on one real memory folder of about 800 files, with Sonnet:
 
 - **No regression found.** On 12 tasks that each needed a fact sleep had merged into another file, Claude passed 25.0% of 120 answers before sleep and 25.8% after: +0.8 points, 95% interval -11.7 to +12.5. No merged fact was lost from the files.
-- **The limit:** Claude almost never opened the file holding the fact, in either arm (0 and 1 reads of 120), so retrieval of merged files was barely tested. The run detected no harm on these tasks, and could have missed a drop of up to about 12 points. It does not show that merged memories are easier to find. A test of that is [planned](docs/plans/2026-12-03-retrieval-eval.md), not run.
+- **The limit:** Claude almost never opened the file holding the fact, in either arm (0 and 1 reads of 120), so retrieval of merged files was barely tested. The run detected no harm on these tasks, and could have missed a drop of up to about 12 points. It does not show that merged memories are easier to find.
+- **Finding was already easy.** Told to check its memory, Claude found the fact in 186 of 189 tries (63 questions) in the folder before sleep, so a tidy-up had almost nothing to improve ([pilot](docs/plans/2026-12-03-retrieval-eval.md)). Whether the folder after sleep is as easy to search was not tested.
 
-Details, the bars and both runs: [docs/plans/2026-11-17-eval.md](docs/plans/2026-11-17-eval.md).
+On the author's live folder, December 2026 (836 files, 106 days of logs):
+
+- **Archiving was wrong 12 times out of 12.** The first 12 project memories sleep archived had gone 60 days unused, and every one recorded unfinished work. All 12 went back the next day. Since then a memory with an `open:` line never moves, and in that folder nothing is left to archive.
+- **Merging kept the instructions and widened some.** Claude checked the 78 merges against their 175 originals. Of 914 instructions, 2 were gone and 34 had changed, and 41 new ones had appeared, mostly a rule from one case written as a rule for every case. Two other models reviewed the 41 merges involved: none needed undoing, and 9 got a small fix. Read a draft before you tick it.
+- **It saved little space.** The files Claude reads first went from 836 to 740 and got 2% smaller. With the originals kept in the archive, the whole folder grew 15%.
+
+Details, the bars and both runs of the eval: [docs/plans/2026-11-17-eval.md](docs/plans/2026-11-17-eval.md).
 
 ## License
 
