@@ -101,3 +101,20 @@ test("nothing starts ticked: a first visit offers moves, but selects none", asyn
   assert.match(html, /data-pick value="[^"]+" data-kind="(archive|consolidate)">/, "the fixture plans moves");
   assert.doesNotMatch(html, /data-pick value="[^"]+" data-kind="[^"]+" checked/);
 });
+
+test("unused project notes start collapsed, each row shows its own link edits, and History holds put back and the map", async (t) => {
+  const { fx, flags } = setup();
+  fx.write("hub_ops.md", "---\nname: hub_ops\ndescription: Ops hub\nmetadata:\n  type: reference\n---\n\n- [Beta](beta.md)\n- [Eps](eps.md)\n- [[gamma]]\n");
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
+  const html = await page(s);
+  assert.match(html, /<h2><span class="dot archive"><\/span>Unused project notes<\/h2>/);
+  assert.match(html, /<details class="group" id="archive-group"><summary>/, "collapsed: no open attribute");
+  const row = /<div class="row" data-node="beta\.md">[\s\S]*?<\/details>/.exec(html)?.[0] || "";
+  assert.match(row, /Links that change when it moves:[\s\S]*hub_ops\.md, line \d+<\/div><div class="d">− [^<]*beta\.md/);
+  assert.doesNotMatch(row, /\[\[gamma\]\]|eps\.md/, "another file's link line is not in this row");
+  assert.match(html, /<div class="row" data-node="eps\.md">[\s\S]*?Links that change[\s\S]*?− - \[Eps\]\(eps\.md\)/);
+  const g = /<div class="row" data-node="gamma\.md">[\s\S]*?<\/details>/.exec(html)?.[0] || "";
+  assert.doesNotMatch(html, /id="links"|id="back"|>Take back</);
+  assert.match(html, /<section id="history"><h2>History<\/h2>/);
+  assert.ok(html.indexOf('id="moves-archive"') < html.indexOf('id="history"'));
+});
