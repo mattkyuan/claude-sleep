@@ -80,6 +80,18 @@ test("MEMORY.md comes first: its own tile, the first link in the rail, and the f
   assert.match(html, /id="signin" hidden/, "the sign-in bar is there, hidden until the page checks");
 });
 
+test("an empty Apply is refused and moves nothing", async (t) => {
+  const { fx, flags } = setup();
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
+  const before = fs.readdirSync(fx.memDir).sort();
+  for (const b of [{}, { moves: [], drafts: [] }]) {
+    const r = await s.act("/apply-all", b);
+    assert.equal(r.status, 400);
+    assert.match(body(r).error, /Pick at least one move or merge/);
+  }
+  assert.deepEqual(fs.readdirSync(fx.memDir).sort(), before);
+});
+
 test("nothing starts ticked: a first visit offers moves, but selects none", async (t) => {
   const { fx, flags } = setup();
   const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });

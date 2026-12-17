@@ -37,7 +37,7 @@ async function page({ req, token }) {
   return (await req("GET", "/", { headers: { Cookie: cookie } })).body;
 }
 const ticked = (html, draft) => {
-  const m = new RegExp(`data-include value="${draft.replace(/\./g, "\\.")}"( checked)?>`).exec(html);
+  const m = new RegExp(`data-include value="${draft.replace(/\./g, "\\.")}"(?: data-warn)?( checked)?>`).exec(html);
   assert.ok(m, `no include box for ${draft}`);
   return !!m[1];
 };
@@ -78,7 +78,10 @@ test("every draft starts unticked, and one that dropped a fact is flagged for ch
   assert.match(html, /1 draft to check/);
   assert.equal(ticked(html, big), false, "a clean draft is not approved until you tick it");
   assert.match(html, /<small>Numbers and paths kept<\/small>/);
-  assert.match(html, /Rules and meaning are not checked|check those drafts first/);
+  assert.match(html, /check those drafts first/);
+  assert.match(html, /data-meaning>This check counts numbers, dates, versions and paths\. It does not check rules or meaning/);
+  assert.match(html, new RegExp(`data-include value="${tests.replace(/\./g, "\\.")}" data-warn>`), "the flagged draft is skipped by its topic's tick");
+  assert.doesNotMatch(html, new RegExp(`data-include value="${big.replace(/\./g, "\\.")}" data-warn>`));
   assert.doesNotMatch(html, /Facts kept/);
   assert.doesNotMatch(html, /data-topic-pick checked/);
 });
@@ -95,5 +98,5 @@ test("a draft whose source changed since Claude read it says so", async (t) => {
   const html = await page(s);
   assert.equal(ticked(html, big[0]), false);
   assert.match(html, new RegExp(`data-stale>${src.replace(".", "\\.")} changed since Claude read it`));
-  assert.doesNotMatch(html, new RegExp(`data-stale>[^<]*${big[1]}`), "the other draft is not flagged");
+  assert.equal((html.match(/data-stale>/g) || []).length, 1, "only the draft whose source changed is flagged");
 });
