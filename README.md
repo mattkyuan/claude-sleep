@@ -39,7 +39,7 @@ Show me its summary line and the report it writes. Do not move or change any mem
 ```
 
 - **Review page, where you pick moves and merges:** ask for `node ~/tools/claude-sleep/sleep.mjs open --project "$PWD"`. It starts the page in the background, opens it in your browser and returns at once, so it works from Codex too. The address holds a private key and is never printed; `sleep.mjs open --stop` stops it, or it stops by itself after 2 hours unused.
-- **Consolidate with Claude** and **Tighten MEMORY.md** on the page run `claude -p`, so they need Claude Code installed and signed in, even when you started from Codex. The `claude` command signs in separately from the Claude desktop app; when it is signed out, the page says so and offers **Sign in**, which starts `claude auth login` in your browser. Sleep never sees your password.
+- **Draft this topic** and **Tighten MEMORY.md** on the page run `claude -p`, so they need Claude Code installed and signed in, even when you started from Codex. The `claude` command signs in separately from the Claude desktop app; when it is signed out, the page says so and offers **Sign in**, which starts `claude auth login` in your browser. Sleep never sees your password.
 - **Codex:** cloning needs network access and writing to `~/tools` is outside the project, so Codex may ask you to approve both.
 - **Windows:** `~` is not expanded for `node` in PowerShell, so ask the agent to use the full path of your home folder.
 
@@ -86,7 +86,7 @@ Every memory file is in one of three places, the three floors of the map:
 | `/sleep schedule` | Runs sleep on its own, weekly by default and report only |
 | `/sleep stats` | How well sleep is doing over time |
 
-## Consolidate with Claude
+## Merge with Claude
 
 On the served page (`sleep open`), **Merge repeated lessons** lists the unused feedback memories by topic. **Draft this topic** runs `claude -p` with no tools, no MCP servers and nothing saved, in an empty folder, on that topic: batches of up to 10, 3 at a time, on your Claude plan. **Draft all topics** does every topic. The page shows progress per topic and a Stop button, and you can close the tab. Claude reads a memory once: a later run sends only memories it has not read, or that changed since.
 
@@ -122,7 +122,7 @@ node sleep.mjs archive --apply --project ~/code/my-project
 | `merged --into <file> <queued>...` | Records a merge the skill wrote: archives the sources and points their links at the merged file |
 | `index-apply --changes <file.json>` | Applies line changes to MEMORY.md (and lines added to its hubs) that the served page proposed, after checking them again, in one commit |
 | `review --serve [--port N]` | The same page on 127.0.0.1, where you decide, top to bottom: MEMORY.md, merges by topic, then unused project notes (collapsed, each with the links that change). Nothing starts ticked; one Apply archives the ticked notes and merges the approved drafts. History at the bottom puts files back. A picker at the top switches to any other project with memory. The address carries a private key; every action is checked against sleep's own plan and runs the command line, so it is committed and can be undone. |
-| `open [--stop]` | Start the served page in the background, or reuse it, and open it in your browser. It stops by itself after 2 hours unused. See "Consolidate with Claude" above. |
+| `open [--stop]` | Start the served page in the background, or reuse it, and open it in your browser. It stops by itself after 2 hours unused. See "Merge with Claude" above. |
 | 3D map | A page of its own, linked from History on the served page. It draws every memory file on its floor (MEMORY.md, Keep, Consolidate, Archive) with its links, in four steps: the folder now, the moves, Claude's drafts clustered by topic beside the files they replace, and the folder if the whole plan were applied. Click a sphere to see its file. Read only: the ticks on the review page decide what Apply does. |
 | `projects [--json]` | Every project with memory, with its folder and file count. Memory is per project, so this is the way to find the others. |
 | `review [--open]` | A local page with every proposed move, its evidence, each link edit as before and after, and merge drafts beside their sources. Changes nothing. An `archive` dry run writes one too. |

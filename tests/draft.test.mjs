@@ -41,7 +41,7 @@ async function finish(act) {
 
 test("Draft with Claude runs claude with no tools, outside the project, with the batch on stdin, and writes the draft it returns", async (t) => {
   const { fx, flags, drafts, log, env } = setup();
-  const { act } = await serve(t, flags, fx, env("good"));
+  const srv = await serve(t, flags, fx, env("good")), { act } = srv;
   const r = await act("/draft", { topic: "hub_tests.md" });
   assert.equal(r.status, 200, r.body);
   const job = await finish(act);
@@ -58,6 +58,9 @@ test("Draft with Claude runs claude with no tools, outside the project, with the
   const text = fs.readFileSync(path.join(drafts, "merged_rules.md"), "utf8");
   assert.match(text, /sleep_sources: iota\.md, theta\.md/);
   assert.ok(fs.existsSync(path.join(fx.memDir, "consolidate", "theta.md")), "nothing merged until you approve");
+  const cookie = (await srv.req("GET", `/?token=${srv.token}`)).headers["set-cookie"][0].split(";")[0];
+  const html = (await srv.req("GET", "/", { headers: { Cookie: cookie } })).body;
+  assert.match(html, /data-sum>2 memories become 1, [^<]*No numbers, dates, versions or paths to check\./);
 });
 
 for (const [mode, why] of [["outside", "a source outside the batch"], ["escape", "a name that leaves the drafts folder"], ["clash", "a name a memory already has"]]) {

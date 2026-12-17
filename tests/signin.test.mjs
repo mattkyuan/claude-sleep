@@ -70,10 +70,17 @@ test("a code pasted on the page reaches claude auth login, and only a sign-in ad
 test("MEMORY.md comes first: its box opens the page, with its growth highlighted and the sign-in line inside it", async (t) => {
   const { fx, flags } = setup();
   fs.mkdirSync(fx.state, { recursive: true });
-  fs.writeFileSync(path.join(fx.state, "stats.jsonl"), JSON.stringify({ at: "2026-11-16T09:00:00.000Z", cmd: "report", files: { main: 1, consolidate: 0, archive: 0 }, indexTokens: 5 }) + "\n");
+  const stats = (tokens) => fs.writeFileSync(path.join(fx.state, "stats.jsonl"), JSON.stringify({ at: "2026-11-16T09:00:00.000Z", cmd: "report", files: { main: 1, consolidate: 0, archive: 0 }, indexTokens: tokens }) + "\n");
+  fx.write("MEMORY.md", "# Index\n- [Alpha](alpha.md): deploys\n- [Hub](hub_ops.md): ops\n" + Array.from({ length: 30 }, (_, i) => `- note ${i}: a line about something that matters on every turn`).join("\n") + "\n", 1);
+  stats(5);
   const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
   const html = await page(s);
-  assert.match(html, /<span class="grew">up [\d,]+ tokens since 2026-11-16<\/span>/);
+  assert.match(html, /<span class="grew">up [\d,]+ tokens since 2026-11-16<\/span>/, "past the report's 100 tokens and 10%");
+  const now = Number(/About ([\d,]+) tokens/.exec(html)[1].replace(/,/g, ""));
+  stats(now - 20);
+  assert.match(await page(s), /<span class="">up 20 tokens since 2026-11-16<\/span>/, "a little growth is not highlighted");
+  stats(now - 90);
+  assert.match(await page(s), /<span class="">up 90 tokens since 2026-11-16<\/span>/, "over 10% but under 100 tokens is not highlighted");
   assert.match(html, /<main>\s*<section id="index">/, "nothing comes between the header and the MEMORY.md box");
   assert.doesNotMatch(html, /class="tiles?|class="rail"/);
   const box = html.slice(html.indexOf('<section id="index">'), html.indexOf('id="signin" hidden'));

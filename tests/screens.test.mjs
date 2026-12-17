@@ -50,7 +50,7 @@ test("Merge repeated lessons lists each topic with Draft this topic, and Draft a
   assert.match(html, /data-claude-topic="hub_big\.md">Draft this topic/);
   assert.match(html, /data-claude-topic="hub_tests\.md">Draft this topic/);
   assert.ok(html.indexOf('data-merge-topic="hub_big.md"') < html.indexOf('data-merge-topic="hub_tests.md"'), "largest topic first");
-  assert.match(html, /data-consolidate>Draft all topics<\/button><span class="count">14 memories in 2 topics, 3 batches of up to 10/);
+  assert.match(html, /data-consolidate>Draft all topics<\/button> <span class="count">14 memories in 2 topics, 3 batches of up to 10/);
   assert.doesNotMatch(html, /id="moves-queue"|Pick topics|data-kind="consolidate"/, "no separate Consolidate list, and nothing to tick until a draft exists");
   const file = fs.readFileSync(fx.run(["review", ...flags]).stdout.match(/Review: (\S+)/)[1], "utf8");
   assert.match(file, /data-merge-topic="hub_big\.md"/);
@@ -66,7 +66,8 @@ test("the job reports progress per topic, and after the run the result groups dr
   assert.deepEqual(job.progress.topics["hub_tests.md"], { batches: 1, done: 1, running: 0, memories: 2, became: 1, failed: 0 });
   const html = await page(s);
   assert.doesNotMatch(html, /data-consolidate>|data-claude-topic=/, "nothing left to read, so no draft buttons");
-  assert.match(html, /<s>6<\/s> → 3<\/b>/, "6 sources became 3 merged memories");
+  assert.match(html, /data-sum>6 memories become 3, [^<]*<b class="warn">1 number, date, version or path dropped; check those drafts first\.<\/b>/, "6 sources became 3, and the dropped fact leads");
+  assert.doesNotMatch(html, /class="totals"|class="bars"/, "one sentence, not tiles and bars");
   assert.match(html, /data-topic="hub_big\.md"[\s\S]*?<span class="num">4 → 2<\/span>/);
   assert.match(html, /data-topic="hub_tests\.md"[\s\S]*?<span class="num">2 → 1<\/span>/);
 });
@@ -82,13 +83,12 @@ test("every draft starts unticked, and one that dropped a fact is flagged for ch
   assert.equal(ticked(html, tests), false, "theta's #193 is missing from the draft");
   assert.match(html, /1 draft to check/);
   assert.equal(ticked(html, big), false, "a clean draft is not approved until you tick it");
-  assert.match(html, /<small>Numbers and paths kept<\/small>/);
   assert.match(html, /check those drafts first/);
   assert.match(html, /data-meaning>This check counts numbers, dates, versions and paths\. It does not check rules or meaning/);
   assert.match(html, new RegExp(`data-include value="${tests.replace(/\./g, "\\.")}" data-warn>`), "the flagged draft is skipped by its topic's tick");
   assert.doesNotMatch(html, new RegExp(`data-include value="${big.replace(/\./g, "\\.")}" data-warn>`));
   assert.doesNotMatch(html, /Facts kept/);
-  assert.doesNotMatch(html, /data-topic-pick checked/);
+  assert.doesNotMatch(html, /data-topic-pick/, "no topic-wide approval: each draft is approved on its own");
 });
 
 test("a draft whose source changed since Claude read it says so", async (t) => {

@@ -124,7 +124,7 @@ test("the map is its own page, linked from the review page, which loads no map c
   assert.equal((await get("/map?project=nope")).status, 400);
   const r = await get("/");
   const key = JSON.parse(/, P = ("[^"]*")/.exec(r.body)[1]);
-  assert.match(r.body, new RegExp(`<a class="maplink" href="/map\\?project=${encodeURIComponent(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}">See the folder and the whole plan as a 3D map</a>`));
+  assert.match(r.body, new RegExp(`<a class="maplink" target="_blank" rel="noopener" href="/map\\?project=${encodeURIComponent(key).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}">See the folder and the whole plan as a 3D map</a>`));
   assert.doesNotMatch(r.body, /data-view=|id="pane"|id="graph"|mapview|type="module"/);
   const csp = r.headers["content-security-policy"];
   assert.match(csp, /script-src 'nonce-[^' ]+'(;|$)/, "nonce only: no modules from this address");
