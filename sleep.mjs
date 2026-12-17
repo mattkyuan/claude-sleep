@@ -194,6 +194,13 @@ async function context(flags) {
   return { project, key, target, pdir, memDir, state, movesFile, moves, opt, mem, live, u, use, cand: { ...cand, list: main(cand.list), consolidate: main(cand.consolidate) } };
 }
 
+// MEMORY.md's size the first time sleep recorded it (the first stats.jsonl line with one), or null.
+function indexSince(state) {
+  let first = null;
+  try { first = fs.readFileSync(path.join(state, "stats.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((l) => typeof l.indexTokens === "number" && l.at); } catch {}
+  return first ? { at: first.at.slice(0, 10), tokens: first.indexTokens } : null;
+}
+
 function buildReport(ctx, mode) {
   const { mem, live, u, use, cand, opt } = ctx;
   return {
@@ -206,7 +213,7 @@ function buildReport(ctx, mode) {
       created: day(f.createdMs), edited: day(f.mtimeMs), linkedFrom: f.linkedFrom,
       usage: { status: use.status(f), sessions: use.of(f).sessions, lastUsed: day(use.of(f).last) },
     })),
-    checks: checks(live, use, opt),
+    checks: checks(live, use, { ...opt, indexSince: indexSince(ctx.state) }),
     candidates: cand.list, consolidate: cand.consolidate, candidatesNote: cand.note, readAgain: readAgain(ctx, ["archive", "merged", "consolidate"]),
   };
 }
@@ -577,9 +584,7 @@ function reviewData(ctx, planned, purge) {
     keep: Math.max(0, ctx.live.files.filter((f) => f.area === "main" && f.name !== "MEMORY.md").length - planned.length),
   };
   // MEMORY.md now, and as sleep first measured it, so the page can say how much it has grown.
-  let first = null;
-  try { first = fs.readFileSync(path.join(ctx.state, "stats.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((l) => typeof l.indexTokens === "number" && l.at); } catch {}
-  r.index = { tokens: ctx.mem.index.tokens, lines: ctx.mem.index.lines, since: first ? { at: first.at.slice(0, 10), tokens: first.indexTokens } : null };
+  r.index = { tokens: ctx.mem.index.tokens, lines: ctx.mem.index.lines, since: indexSince(ctx.state) };
   const p = loadProposal(ctx.state);
   if (p) {
     let now = ""; try { now = fs.readFileSync(path.join(ctx.memDir, INDEX), "utf8"); } catch {}

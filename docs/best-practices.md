@@ -10,7 +10,7 @@ These rules come from measuring one large memory folder (833 files) against 30 d
 
 ## The rules
 
-1. **Keep MEMORY.md lean** (check: `index-cap`, `index-budget`). Every line costs tokens on every turn. Keep only lines that change what the agent does: standing rules, warnings about destructive actions, and pointers to areas it should know exist.
+1. **Keep MEMORY.md lean** (check: `index-cap`, `index-budget`, `index-growth`). Every line costs tokens on every turn. Keep only lines that change what the agent does: standing rules, warnings about destructive actions, and pointers to areas it should know exist.
 2. **Every index link points at a file** (check: `index-links`). A broken link sends the agent looking for something that isn't there.
 3. **Every file has a short description and a type** (checks: `frontmatter`, `description-length`). The description is a one-line summary that grep can surface cheaply (`grep -h '^description:' *.md`). Keep it to 150 characters, using the words someone would search for.
 4. **Write files that grep can find** (checks: `orphans`, `trackable`). A file nothing links to is fine if its name and text use the words someone would search for. Give each file at least one full sentence, so its use can be measured too.

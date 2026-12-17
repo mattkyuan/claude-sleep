@@ -385,3 +385,30 @@ test("a session that runs sleep is upkeep: reading queued memories to merge them
   assert.equal(r.files.find((f) => f.name === "zeta.md").usage.sessions, 0);
   assert.equal(r.usage.upkeepSessions, 1);
 });
+
+test("the report warns when MEMORY.md has grown by 100 tokens and 10% since sleep first measured it, not for a little", () => {
+  const fx = fixture(); standard(fx);
+  const first = fx.report(); // records the first measurement
+  const by = (r) => Object.fromEntries(r.checks.map((c) => [c.id, c]));
+  assert.equal(by(first)["index-growth"].status, "pass");
+  assert.match(by(first)["index-growth"].detail, /First measurement/);
+  const base = fs.readFileSync(path.join(fx.memDir, "MEMORY.md"), "utf8");
+  fx.write("MEMORY.md", base + "- one more short line\n", 1);
+  const small = by(fx.report())["index-growth"];
+  assert.equal(small.status, "pass", small.detail);
+  assert.match(small.detail, /up \d+ \(\d+%\) since \d{4}-\d{2}-\d{2}/);
+  fx.write("MEMORY.md", base + Array.from({ length: 20 }, (_, i) => `- [Note ${i}](alpha.md): a longer line that adds up quickly`).join("\n") + "\n", 1);
+  const big = by(fx.report())["index-growth"];
+  assert.equal(big.status, "warn", big.detail);
+  assert.match(big.detail, /Tighten it on the review page/);
+});
+
+test("on a large MEMORY.md, 100 tokens is not enough: growth must also pass 10%", async () => {
+  const { checks, DEFAULTS } = await import("../lib/checks.mjs");
+  const mem0 = (tokens) => ({ index: { tokens, lines: 40, bytes: tokens * 4, truncatedLines: 0, links: [] }, files: [] });
+  const use = { status: () => "unknown", of: () => ({ sessions: 0, last: null }) };
+  const growth = (now) => checks(mem0(now), use, { ...DEFAULTS, indexSince: { at: "2026-11-16", tokens: 2000 } }).find((c) => c.id === "index-growth");
+  assert.equal(growth(2150).status, "pass", "150 tokens is 7.5%");
+  assert.equal(growth(2250).status, "warn", "250 tokens is 12.5%");
+  assert.equal(growth(1500).status, "pass", "shrinking never warns");
+});
