@@ -4,6 +4,18 @@
 import fs from "node:fs";
 import path from "node:path";
 
+// `claude auth status` and `claude auth login`: signed in while FAKE_AUTH_FILE exists. Login prints what the real one
+// prints, then signs in after FAKE_LOGIN_MS, or when the code "good-code" is pasted on stdin.
+if (process.argv[2] === "auth") {
+  const file = process.env.FAKE_AUTH_FILE;
+  if (process.argv[3] === "status") { process.stdout.write(JSON.stringify({ loggedIn: !!file && fs.existsSync(file), authMethod: "none" })); process.exit(process.env.FAKE_STATUS_EXIT ? 1 : 0); }
+  if (process.env.FAKE_LOGIN_ARGS) fs.writeFileSync(process.env.FAKE_LOGIN_ARGS, JSON.stringify(process.argv.slice(2)));
+  process.stdout.write(`Opening browser to sign in\u2026\nIf the browser didn't open, visit:\n${process.env.FAKE_LOGIN_URL || "https://claude.ai/oauth/authorize?code=true&state=s"}\nPaste code here if prompted > `);
+  let got = "";
+  process.stdin.on("data", (c) => { got += c; if (got.includes("\n")) { if (got.trim() === "good-code") fs.writeFileSync(file, "x"); process.exit(0); } });
+  if (process.env.FAKE_LOGIN_MS) setTimeout(() => { fs.writeFileSync(file, "x"); process.exit(0); }, Number(process.env.FAKE_LOGIN_MS));
+  await new Promise(() => {});
+}
 const input = fs.readFileSync(0, "utf8");
 const start = Date.now();
 if (process.env.FAKE_LOG) fs.writeFileSync(process.env.FAKE_LOG, JSON.stringify({ argv: process.argv.slice(2), cwd: process.cwd(), input }));

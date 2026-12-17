@@ -1,0 +1,81 @@
+// Tests for signing in from the served page, and for MEMORY.md coming first on it. The page never sees a password:
+// Sign in starts `claude auth login`, which finishes in the browser.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+import { fixture, standard, serve } from "./helpers.mjs";
+
+const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.mjs");
+
+function setup() {
+  const fx = fixture(); standard(fx);
+  fx.session([{ tool: "Bash", input: { command: "ls" }, result: "x" }], { ageDays: 70 });
+  const flags = ["--project", fx.project, "--state", fx.state, "--days", "60"];
+  return { fx, flags, auth: path.join(fx.claude, "signed-in") };
+}
+const body = (r) => JSON.parse(r.body);
+async function until(fn, ms = 5000) {
+  for (const end = Date.now() + ms; Date.now() < end; await new Promise((ok) => setTimeout(ok, 100))) if (await fn()) return true;
+  return false;
+}
+async function page({ req, token }) {
+  const cookie = (await req("GET", `/?token=${token}`)).headers["set-cookie"][0].split(";")[0];
+  return (await req("GET", "/", { headers: { Cookie: cookie } })).body;
+}
+
+test("the page can tell whether Claude Code is signed in", async (t) => {
+  const { fx, flags, auth } = setup();
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE, FAKE_AUTH_FILE: auth });
+  assert.deepEqual(body(await s.act("/auth", {})), { signedIn: false });
+  fs.writeFileSync(auth, "x");
+  assert.deepEqual(body(await s.act("/auth", {})), { signedIn: true });
+  const s2 = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE, FAKE_AUTH_FILE: auth, FAKE_STATUS_EXIT: "1" });
+  assert.deepEqual(body(await s2.act("/auth", {})), { signedIn: true }, "a non-zero exit with readable JSON still counts");
+  const s3 = await serve(t, flags, fx, { SLEEP_CLAUDE: path.join(fx.claude, "no-such-claude") });
+  const r = body(await s3.act("/auth", {}));
+  assert.equal(r.signedIn, null);
+  assert.match(r.why, /not installed/);
+});
+
+test("Sign in starts claude auth login, returns its sign-in address, and the page sees it finish", async (t) => {
+  const { fx, flags, auth } = setup();
+  const args = path.join(fx.claude, "login-args.json");
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE, FAKE_AUTH_FILE: auth, FAKE_LOGIN_MS: "600", FAKE_LOGIN_ARGS: args });
+  const r = await s.act("/login", {});
+  assert.equal(r.status, 200, r.body);
+  assert.equal(body(r).url, "https://claude.ai/oauth/authorize?code=true&state=s");
+  assert.deepEqual(JSON.parse(fs.readFileSync(args, "utf8")), ["auth", "login"], "no email, no other flags");
+  assert.ok(await until(async () => body(await s.act("/auth", {})).signedIn === true), "signed in once the browser step finishes");
+  assert.match(body(await s.act("/login", {})).message, /already signed in/);
+});
+
+test("a code pasted on the page reaches claude auth login, and only a sign-in address from Anthropic is passed on", async (t) => {
+  const { fx, flags, auth } = setup();
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE, FAKE_AUTH_FILE: auth });
+  const early = await s.act("/login-code", { code: "good-code" });
+  assert.equal(early.status, 400);
+  assert.match(body(early).error, /No sign-in is running/);
+  await s.act("/login", {});
+  assert.equal((await s.act("/login-code", { code: "two\nlines" })).status, 400);
+  assert.equal((await s.act("/login-code", { code: "good-code" })).status, 200);
+  assert.ok(await until(async () => body(await s.act("/auth", {})).signedIn === true));
+  const s2 = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE, FAKE_AUTH_FILE: path.join(fx.claude, "other"), FAKE_LOGIN_URL: "https://claude.ai.evil.example/oauth" });
+  const r = body(await s2.act("/login", {}));
+  assert.equal(r.url, null);
+  assert.match(r.message, /browser/);
+});
+
+test("MEMORY.md comes first: its own tile, the first link in the rail, and the first section", async (t) => {
+  const { fx, flags } = setup();
+  fs.mkdirSync(fx.state, { recursive: true });
+  fs.writeFileSync(path.join(fx.state, "stats.jsonl"), JSON.stringify({ at: "2026-11-16T09:00:00.000Z", cmd: "report", files: { main: 1, consolidate: 0, archive: 0 }, indexTokens: 5 }) + "\n");
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
+  const html = await page(s);
+  assert.match(html, /<a class="tile index" href="#index"><small>MEMORY\.md<\/small><b>[\d,]+ tokens<\/b><i>loaded every session, \+[\d,]+ since 2026-11-16<\/i><\/a>/);
+  assert.match(html, /<nav class="rail"><a href="#index">MEMORY\.md/);
+  const order = ["id=\"index\"", "id=\"moves-archive\"", "id=\"moves-queue\""].map((x) => html.indexOf(x));
+  assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `section order ${order}`);
+  assert.match(html, /id="signin" hidden/, "the sign-in bar is there, hidden until the page checks");
+});

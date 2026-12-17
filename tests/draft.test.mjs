@@ -78,12 +78,12 @@ test("a failed claude run fails the job with its message", async (t) => {
   await act("/draft", { topic: "hub_tests.md" });
   const job = await finish(act);
   assert.equal(job.state, "failed");
-  assert.match(job.message, /signed out\. Run claude auth login/);
+  assert.match(job.message, /signed out\. Press Sign in at the top of this page/);
 });
 
 for (const [name, error, want] of [
-  ["an expired sign-in", "Failed to authenticate: this login reached its time limit and cannot be renewed.", "Claude Code is signed out. Run claude auth login in a terminal, then try again."],
-  ["no sign-in", "Not logged in \u00b7 Please run /login", "Claude Code is signed out. Run claude auth login in a terminal, then try again."],
+  ["an expired sign-in", "Failed to authenticate: this login reached its time limit and cannot be renewed.", "Claude Code is signed out. Press Sign in at the top of this page, then try again."],
+  ["no sign-in", "Not logged in \u00b7 Please run /login", "Claude Code is signed out. Press Sign in at the top of this page, then try again."],
   ["any other error", "You've hit your weekly limit.", "You've hit your weekly limit."],
 ]) {
   test(`${name} is reported in plain words, not as the command's raw JSON`, async (t) => {

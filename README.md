@@ -39,7 +39,7 @@ Show me its summary line and the report it writes. Do not move or change any mem
 ```
 
 - **Review page, where you pick moves and merges:** ask for `node ~/tools/claude-sleep/sleep.mjs open --project "$PWD"`. It starts the page in the background, opens it in your browser and returns at once, so it works from Codex too. The address holds a private key and is never printed; `sleep.mjs open --stop` stops it, or it stops by itself after 2 hours unused.
-- **Consolidate with Claude** on the page runs `claude -p`, so it needs Claude Code installed and signed in, even when you started from Codex.
+- **Consolidate with Claude** and **Tighten MEMORY.md** on the page run `claude -p`, so they need Claude Code installed and signed in, even when you started from Codex. The `claude` command signs in separately from the Claude desktop app; when it is signed out, the page says so and offers **Sign in**, which starts `claude auth login` in your browser. Sleep never sees your password.
 - **Codex:** cloning needs network access and writing to `~/tools` is outside the project, so Codex may ask you to approve both.
 - **Windows:** `~` is not expanded for `node` in PowerShell, so ask the agent to use the full path of your home folder.
 
@@ -92,7 +92,7 @@ On the served page (`sleep open`), **Consolidate everything** runs `claude -p` w
 
 The server checks every draft before writing it: a safe name, at least 2 sources from the batch, and a count of the PR and issue numbers, dates, versions and paths its sources hold that it kept. The result shows memories and size before and after, then one row per topic to tick. A draft starts unticked when it dropped one of those facts, or when a source changed since Claude read it. Nothing changes until Apply: it moves the ticked files, then merges each ticked draft, and commits.
 
-**Tighten MEMORY.md** asks Claude for line changes to the index: move a closed topic's line to a hub MEMORY.md links, or shorten a line. The server refuses a change unless the old line is in MEMORY.md exactly, every file MEMORY.md links stays reachable from it or a hub it links, it adds no em dash, and the index stays within 200 lines and 25 KB. The page says which files lose the index's protection from archiving. Apply runs `index-apply`, one commit.
+**Tighten MEMORY.md**, at the top of the page with the index's size and how much it has grown since sleep first measured it, asks Claude for line changes to the index: move a closed topic's line to a hub MEMORY.md links, or shorten a line. The server refuses a change unless the old line is in MEMORY.md exactly, every file MEMORY.md links stays reachable from it or a hub it links, it adds no em dash, and the index stays within 200 lines and 25 KB. The page says which files lose the index's protection from archiving. Apply runs `index-apply`, one commit.
 
 **Undo last step** on the page, or `sleep undo`, takes back the last thing sleep did; one Apply counts as one step, moves and merges together. It reverts those commits in the memory folder and puts sleep's own records back (the moves list, and a draft a merge used up, ready to apply again), so a later run sees the folder as it was. If you edited the same lines since, it refuses and changes nothing.
 

@@ -3,6 +3,8 @@
 // text, so the served page's Consolidate and Tighten flows run offline. Real merges come from Claude.
 import fs from "node:fs";
 
+// The page asks whether Claude Code is signed in; the demo always is.
+if (process.argv[2] === "auth") { process.stdout.write(JSON.stringify({ loggedIn: true })); process.exit(0); }
 const input = fs.readFileSync(0, "utf8");
 const names = [...input.matchAll(/^### (\S+\.md)$/gm)].map((m) => m[1]);
 const body = (name) => (input.split(`### ${name}\n\n`)[1] || "").split(/\n### \S+\.md\n/)[0].replace(/^---[\s\S]*?---\n/, "").trim();

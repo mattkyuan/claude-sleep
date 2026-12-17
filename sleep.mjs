@@ -18,7 +18,7 @@ import { frontmatter } from "./lib/memory.mjs";
 import { reviewHtml, pickerHtml } from "./lib/review.mjs";
 import { memoryGraph } from "./lib/graph.mjs";
 import { startServer } from "./lib/serve.mjs";
-import { spawn } from "node:child_process";
+import { spawn, execFile } from "node:child_process";
 import { indexSystemPrompt, buildIndexInput, parseIndexChanges, checkIndexChanges, applyChanges, indexFolder } from "./lib/index.mjs";
 import { DRAFT_NAME, MAX_BATCH, sourcesOf, systemPrompt, buildInput, parseDrafts, checkDrafts, checkFacts, hashText, loadMeta, saveMeta } from "./lib/draft.mjs";
 
@@ -575,6 +575,10 @@ function reviewData(ctx, planned, purge) {
     topics: queueTopics(ctx, { withPlanned: true }).list.map((t) => ({ topic: t.topic, count: t.files.length })),
     keep: Math.max(0, ctx.live.files.filter((f) => f.area === "main" && f.name !== "MEMORY.md").length - planned.length),
   };
+  // MEMORY.md now, and as sleep first measured it, so the page can say how much it has grown.
+  let first = null;
+  try { first = fs.readFileSync(path.join(ctx.state, "stats.jsonl"), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l)).find((l) => typeof l.indexTokens === "number" && l.at); } catch {}
+  r.index = { tokens: ctx.mem.index.tokens, lines: ctx.mem.index.lines, since: first ? { at: first.at.slice(0, 10), tokens: first.indexTokens } : null };
   const p = loadProposal(ctx.state);
   if (p) {
     let now = ""; try { now = fs.readFileSync(path.join(ctx.memDir, INDEX), "utf8"); } catch {}
@@ -658,6 +662,35 @@ async function serveReview(flags) {
     child.stdin.on("error", () => {});
     child.stdin.end(input);
   });
+  // Sign-in, for the page. Claude Code's desktop app signs in on its own, so the claude command sleep runs can be signed
+  // out while the app works. The page never sees a password: Sign in starts `claude auth login`, which opens the
+  // browser and finishes there (or takes a code pasted on the page), and the page asks /auth until it reports signed in.
+  const authStatus = () => new Promise((resolve) => {
+    execFile(process.env.SLEEP_CLAUDE || "claude", ["auth", "status", "--json"], { timeout: 20_000 }, (e, out) => {
+      if (e?.code === "ENOENT") return resolve({ signedIn: null, why: "Claude Code is not installed here: there is no claude command." });
+      let j = null; try { j = JSON.parse(out); } catch {}
+      resolve(typeof j?.loggedIn === "boolean" ? { signedIn: j.loggedIn } : { signedIn: null, why: "Could not tell whether Claude Code is signed in." });
+    });
+  });
+  // Only an address on an Anthropic or Claude host is passed to the page as a link.
+  const SIGN_IN_URL = /^https:\/\/(claude\.ai|claude\.com|([a-z0-9-]+\.)*anthropic\.com)\/\S*$/;
+  let login = null;
+  const startLogin = () => new Promise((resolve) => {
+    if (login && login.child.exitCode === null && login.child.signalCode === null) return resolve(login.url);
+    const child = spawn(process.env.SLEEP_CLAUDE || "claude", ["auth", "login"], { stdio: ["pipe", "pipe", "pipe"] });
+    const me = (login = { child, url: null });
+    children.add(child);
+    let out = "", sent = false;
+    const done = () => { if (!sent) { sent = true; resolve(me.url); } };
+    const timer = setTimeout(() => child.kill(), 10 * 60_000);
+    const seen = (c) => { out += c; const m = /https:\/\/\S+/.exec(out); if (m && !me.url && SIGN_IN_URL.test(m[0])) me.url = m[0]; if (m) done(); };
+    child.stdout.on("data", seen);
+    child.stderr.on("data", seen);
+    child.stdin.on("error", () => {});
+    child.on("error", done);
+    child.on("close", () => { clearTimeout(timer); children.delete(child); done(); });
+    setTimeout(done, 8000);
+  });
   // Writes checked drafts and records, per draft, its topic and a hash of each source as Claude read it.
   const writeDrafts = (loc, drafts, texts, topic) => {
     const draftsDir = path.join(loc.state, "drafts"), meta = loadMeta(loc.state);
@@ -674,11 +707,26 @@ async function serveReview(flags) {
     if (r.code === 0 && !j) throw new Error("claude did not answer in JSON.");
     if (r.code === 0 && !j.is_error) return String(j.result || "");
     const why = j ? String(j.result || "claude reported an error.") : (r.err || r.out).trim().split("\n").pop() || `claude exited with ${r.code}.`;
-    throw new Error(/failed to authenticate|not logged in|run \/login/i.test(why) ? "Claude Code is signed out. Run claude auth login in a terminal, then try again." : why);
+    throw new Error(/failed to authenticate|not logged in|run \/login/i.test(why) ? "Claude Code is signed out. Press Sign in at the top of this page, then try again." : why);
   };
   const used = (fn) => async (...a) => { lastUsed = Date.now(); try { return await fn(...a); } finally { lastUsed = Date.now(); } };
   const draftNamed = (loc, v) => { const d = String(v || ""); if (!DRAFT_NAME.test(d) || !fs.existsSync(path.join(loc.state, "drafts", d))) throw new Error("No such draft."); return d; };
   const actions = {
+    async "/auth"() { return await authStatus(); },
+    async "/login"() {
+      const now = await authStatus();
+      if (now.signedIn === true) return { message: "Claude Code is already signed in.", url: null };
+      if (now.signedIn === null && /not installed/.test(now.why)) throw new Error(now.why);
+      const url = await startLogin();
+      return { message: "Finish signing in in your browser. If no tab opened, use the link here.", url };
+    },
+    async "/login-code"(body) {
+      const code = String(body?.code ?? "").trim();
+      if (!code || code.length > 500 || /\s/.test(code)) throw new Error("Paste the code exactly as the sign-in page shows it.");
+      if (!login || login.child.exitCode !== null || login.child.signalCode !== null) throw new Error("No sign-in is running. Press Sign in first.");
+      login.child.stdin.write(code + "\n");
+      return { message: "Code sent." };
+    },
     async "/apply"(body) {
       const { loc, pass } = pick(body?.project);
       const names = body?.moves;
