@@ -66,7 +66,7 @@ test("the job reports progress per topic, and after the run the result groups dr
   assert.match(html, /data-topic="hub_tests\.md"[\s\S]*?<span class="num">2 → 1<\/span>/);
 });
 
-test("a draft that dropped a fact starts unticked; a clean one starts ticked", async (t) => {
+test("every draft starts unticked, and one that dropped a fact is flagged for checking", async (t) => {
   const { fx, flags, env } = setup();
   const s = await serve(t, flags, fx, env("good"));
   await s.act("/consolidate", {});
@@ -76,10 +76,14 @@ test("a draft that dropped a fact starts unticked; a clean one starts ticked", a
   const tests = Object.keys(meta).find((d) => meta[d].topic === "hub_tests.md"), big = Object.keys(meta).find((d) => meta[d].topic === "hub_big.md");
   assert.equal(ticked(html, tests), false, "theta's #193 is missing from the draft");
   assert.match(html, /1 draft to check/);
-  assert.equal(ticked(html, big), true);
+  assert.equal(ticked(html, big), false, "a clean draft is not approved until you tick it");
+  assert.match(html, /<small>Numbers and paths kept<\/small>/);
+  assert.match(html, /Rules and meaning are not checked|check those drafts first/);
+  assert.doesNotMatch(html, /Facts kept/);
+  assert.doesNotMatch(html, /data-topic-pick checked/);
 });
 
-test("a draft whose source changed since Claude read it starts unticked and says so", async (t) => {
+test("a draft whose source changed since Claude read it says so", async (t) => {
   const { fx, flags, env } = setup();
   const s = await serve(t, flags, fx, env("good"));
   await s.act("/consolidate", {});
@@ -91,5 +95,5 @@ test("a draft whose source changed since Claude read it starts unticked and says
   const html = await page(s);
   assert.equal(ticked(html, big[0]), false);
   assert.match(html, new RegExp(`data-stale>${src.replace(".", "\\.")} changed since Claude read it`));
-  assert.equal(ticked(html, big[1]), true, "the other draft is untouched");
+  assert.doesNotMatch(html, new RegExp(`data-stale>[^<]*${big[1]}`), "the other draft is not flagged");
 });

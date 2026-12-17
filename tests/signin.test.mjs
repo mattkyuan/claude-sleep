@@ -79,3 +79,11 @@ test("MEMORY.md comes first: its own tile, the first link in the rail, and the f
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `section order ${order}`);
   assert.match(html, /id="signin" hidden/, "the sign-in bar is there, hidden until the page checks");
 });
+
+test("nothing starts ticked: a first visit offers moves, but selects none", async (t) => {
+  const { fx, flags } = setup();
+  const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
+  const html = await page(s);
+  assert.match(html, /data-pick value="[^"]+" data-kind="(archive|consolidate)">/, "the fixture plans moves");
+  assert.doesNotMatch(html, /data-pick value="[^"]+" data-kind="[^"]+" checked/);
+});

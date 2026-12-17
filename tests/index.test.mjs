@@ -105,7 +105,7 @@ test("the page asks Claude, shows the checked change from disk, and Apply writes
   assert.match(sent.argv.join(" "), /--tools  --strict-mcp-config/, "no tools, no MCP");
   assert.match(sent.input, /## MEMORY\.md[\s\S]*- eval_old\.md \(feedback; /, "Claude gets the index and what each linked file is");
   const html = await page(s);
-  assert.match(html, /data-index-pick value="c1" checked/);
+  assert.match(html, /data-index-pick value="c1">/, "a proposed change starts unticked");
   assert.match(html, /<code>eval_notes\.md<\/code>, <code>eval_old\.md<\/code> lose MEMORY\.md's protection/);
   const r = await s.act("/index-apply", { ids: ["c1"] });
   assert.equal(r.status, 200, r.body);
