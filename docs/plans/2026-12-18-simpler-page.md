@@ -54,3 +54,22 @@ Each slice ships alone, with tests that fail without it and a mutation check of 
 - `node --test` on CI for macOS and Linux after every slice.
 - Browser check on the demo and on a scratch copy of the author's folder, at desktop and 390px: first visit has nothing ticked; the MEMORY.md card is visible without scrolling; a draft can be read, approved and applied, then undone; signed out, Suggest changes shows the sign-in line.
 - After S5, the same three reviewers look at the new screenshots with the same brief, and any part they would still cut is listed in this plan's result.
+
+## Result (2026-12-18)
+
+S0 to S5 shipped. A second review by the same three models, on new screenshots, agreed the page now opens on MEMORY.md, starts with nothing ticked and keeps the map apart. They still found five things, all fixed in one more commit:
+
+- One tick approved a whole topic. Each draft is now approved on its own.
+- Sources were cut at 40 lines and archive notes at 14. Both show in full.
+- Tiles and bars repeated the size four times. One sentence replaces them, and a dropped fact leads it.
+- Ticks were lost on any reload, so Request changes on one draft cleared the others. They now survive a reload, and Apply clears them. The map opens in a new tab.
+- Stop keeping ticked the move, and Keep all only unticked. Stop keeping now leaves the move unticked, and Keep all is Untick all.
+
+Also fixed: the index Apply reloads the page so Undo shows; MEMORY.md growth is highlighted only past the report's 100 tokens and 10%.
+
+Left as they are, by choice:
+
+- `archive --apply` from chat still moves the whole plan after one question.
+- Move all stays.
+- `schedule --mode archive` stays opt-in.
+- `/apply` and `/merge` stay on the server, though the page no longer calls them; removing them is a follow-up.
