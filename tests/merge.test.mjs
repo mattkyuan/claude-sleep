@@ -65,7 +65,7 @@ test("a memory is filed under the linking file with the most links, the same in 
   const g = memoryGraph({ mem: m, planned: [], drafts: [] });
   assert.equal(g.nodes.find((n) => n.id === "theta.md").hub, "hub_testing.md", "the map agrees");
   const html = fs.readFileSync(/Review: (.*)/.exec(ok(["review"]).stdout)[1], "utf8");
-  const group = /<details class="group" id="q-[^"]*"><summary><span class="name">([^<]*)<\/span>(?:(?!<\/details><details class="group")[\s\S])*?lambda\.md/.exec(html);
+  const group = /<details class="group" data-merge-topic="[^"]*"><summary><span class="name">([^<]*)<\/span>(?:(?!<\/details><details class="group")[\s\S])*?lambda\.md/.exec(html);
   assert.equal(group?.[1], "hub_pins.md", "the page agrees");
 });
 

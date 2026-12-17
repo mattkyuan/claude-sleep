@@ -42,14 +42,19 @@ const ticked = (html, draft) => {
   return !!m[1];
 };
 
-test("the start card says what Consolidate everything would read; the file version has none", async (t) => {
+test("Merge repeated lessons lists each topic with Draft this topic, and Draft all topics says what it would read; the file version has no buttons", async (t) => {
   const { fx, flags, env } = setup();
   const s = await serve(t, flags, fx, env("good"));
   const html = await page(s);
-  assert.match(html, /<b>14<\/b> memories<\/span><span><b>2<\/b> topics<\/span><span><b>3<\/b> batches/);
-  assert.match(html, /data-consolidate>/);
-  const file = fx.run(["review", ...flags]).stdout.match(/Review: (\S+)/)[1];
-  assert.doesNotMatch(fs.readFileSync(file, "utf8"), /Consolidate with Claude/);
+  assert.match(html, /<section id="merge"><h2><span class="dot draft"><\/span>Merge repeated lessons<\/h2>/);
+  assert.match(html, /data-claude-topic="hub_big\.md">Draft this topic/);
+  assert.match(html, /data-claude-topic="hub_tests\.md">Draft this topic/);
+  assert.ok(html.indexOf('data-merge-topic="hub_big.md"') < html.indexOf('data-merge-topic="hub_tests.md"'), "largest topic first");
+  assert.match(html, /data-consolidate>Draft all topics<\/button><span class="count">14 memories in 2 topics, 3 batches of up to 10/);
+  assert.doesNotMatch(html, /id="moves-queue"|Pick topics|data-kind="consolidate"/, "no separate Consolidate list, and nothing to tick until a draft exists");
+  const file = fs.readFileSync(fx.run(["review", ...flags]).stdout.match(/Review: (\S+)/)[1], "utf8");
+  assert.match(file, /data-merge-topic="hub_big\.md"/);
+  assert.doesNotMatch(file, /data-claude|data-consolidate/);
 });
 
 test("the job reports progress per topic, and after the run the result groups drafts by topic", async (t) => {
@@ -60,7 +65,7 @@ test("the job reports progress per topic, and after the run the result groups dr
   assert.deepEqual(job.progress.topics["hub_big.md"], { batches: 2, done: 2, running: 0, memories: 12, became: 2, failed: 0 });
   assert.deepEqual(job.progress.topics["hub_tests.md"], { batches: 1, done: 1, running: 0, memories: 2, became: 1, failed: 0 });
   const html = await page(s);
-  assert.doesNotMatch(html, /data-consolidate>/, "nothing left to read, so no start card");
+  assert.doesNotMatch(html, /data-consolidate>|data-claude-topic=/, "nothing left to read, so no draft buttons");
   assert.match(html, /<s>6<\/s> → 3<\/b>/, "6 sources became 3 merged memories");
   assert.match(html, /data-topic="hub_big\.md"[\s\S]*?<span class="num">4 → 2<\/span>/);
   assert.match(html, /data-topic="hub_tests\.md"[\s\S]*?<span class="num">2 → 1<\/span>/);

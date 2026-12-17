@@ -580,7 +580,7 @@ function reviewData(ctx, planned, purge) {
     kept: ctx.live.files.filter((f) => f.area === "main" && ctx.opt.kept.has(f.name)).map((f) => ({ name: f.name, description: f.description, body: f.body })),
     moved: movedFiles(ctx.memDir, ctx.moves).map((m) => ({ ...m, description: ctx.mem.files.find((f) => f.rel === m.to)?.description, body: body(m.to) })),
     queued: ctx.live.files.filter((f) => f.area === "consolidate").length,
-    topics: queueTopics(ctx, { withPlanned: true }).list.map((t) => ({ topic: t.topic, count: t.files.length })),
+    topics: queueTopics(ctx, { withPlanned: true }).list.map((t) => ({ topic: t.topic, count: t.files.length, files: t.files.map((x) => x.name) })),
     keep: Math.max(0, ctx.live.files.filter((f) => f.area === "main" && f.name !== "MEMORY.md").length - planned.length),
   };
   // MEMORY.md now, and as sleep first measured it, so the page can say how much it has grown.
@@ -593,7 +593,9 @@ function reviewData(ctx, planned, purge) {
   const g = nextGroup(loadSteps(ctx.state));
   if (g.length) r.undo = { label: g.length === 1 ? g[0].label : `one Apply of ${g.length} commits, the newest ${g[0].label}`, at: g[0].at };
   const batches = planBatches(ctx);
-  r.pool = { memories: batches.reduce((a, b) => a + b.files.length, 0), topics: new Set(batches.map((b) => b.topic)).size, batches: batches.length };
+  const byTopic = {};
+  for (const b of batches) byTopic[b.topic] = (byTopic[b.topic] || 0) + b.files.length;
+  r.pool = { memories: batches.reduce((a, b) => a + b.files.length, 0), topics: Object.keys(byTopic).length, batches: batches.length, byTopic };
   return r;
 }
 

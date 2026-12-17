@@ -143,15 +143,19 @@ test("a redo that comes back under another name is refused and the draft stays a
   assert.ok(!fs.existsSync(path.join(drafts, "other.md")));
 });
 
-test("the served page offers Draft with Claude per queued topic and Redo with Claude per draft; the file version offers neither", async (t) => {
+test("the served page offers Draft this topic until a topic is drafted, then Request changes per draft; the file version offers neither", async (t) => {
   const { fx, flags, drafts } = setup();
-  fs.mkdirSync(drafts, { recursive: true });
-  fs.writeFileSync(path.join(drafts, "browser.md"), `---\nname: browser\ndescription: x\nsleep_sources: theta.md, iota.md\nmetadata:\n  type: feedback\n---\n\nFirst try.\n`);
   const { req, token } = await serve(t, flags, fx);
   const cookie = (await req("GET", `/?token=${token}`)).headers["set-cookie"][0].split(";")[0];
-  const page = (await req("GET", "/", { headers: { Cookie: cookie } })).body;
-  assert.match(page, /data-claude-topic="hub_tests\.md"/);
-  assert.match(page, /data-claude-redo/);
+  const get = async () => (await req("GET", "/", { headers: { Cookie: cookie } })).body;
+  assert.match(await get(), /data-claude-topic="hub_tests\.md">Draft this topic/);
+  fs.mkdirSync(drafts, { recursive: true });
+  fs.writeFileSync(path.join(drafts, "browser.md"), `---\nname: browser\ndescription: x\nsleep_sources: theta.md, iota.md\nmetadata:\n  type: feedback\n---\n\nFirst try.\n`);
+  const page = await get();
+  assert.doesNotMatch(page, /data-claude-topic="hub_tests\.md"/, "nothing left in it to pair");
+  assert.match(page, /data-merge-topic="hub_tests\.md"><summary><span class="name">hub_tests\.md<\/span><span class="count">2 memories, 1 draft<\/span><span class="grow"><span class="count">drafted below/);
+  assert.match(page, /data-claude-redo>Request changes<\/button><label class="inc"><input type="checkbox" data-include value="browser\.md"[^>]*> Approve/);
+  assert.doesNotMatch(page, /data-note>/, "no separate Save note button");
   const file = fx.run(["review", ...flags]).stdout.match(/Review: (\S+)/)[1];
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /data-claude/);
 });

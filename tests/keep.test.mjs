@@ -82,7 +82,7 @@ test("the page keeps a planned file, puts back a moved one, and does not merge a
   const html = await page();
   assert.match(html, /data-keep="zeta\.md" data-on="1">Stop keeping/);
   assert.match(html, /zeta\.md <span class="flag">you keep this one/);
-  assert.doesNotMatch(html, /data-pick value="zeta\.md"/);
+  assert.doesNotMatch(html, /data-keep="zeta\.md" data-on="0">Always keep/, "a kept file is not offered to move");
 
   assert.equal((await act("/apply-all", { moves: [], drafts: ["both.md"] })).status, 200);
   let job; do { await new Promise((r) => setTimeout(r, 100)); job = JSON.parse((await act("/job", {})).body).job; } while (job.state === "running");
@@ -90,5 +90,5 @@ test("the page keeps a planned file, puts back a moved one, and does not merge a
   assert.ok(exists("zeta.md") && !exists("both.md"));
 
   assert.equal((await act("/keep", { name: "zeta.md", keep: false })).status, 200);
-  assert.match(await page(), /data-pick value="zeta\.md"/);
+  assert.match(await page(), /data-keep="zeta\.md" data-on="0">Always keep/, "back among the memories to merge");
 });

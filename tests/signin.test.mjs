@@ -78,7 +78,7 @@ test("MEMORY.md comes first: its box opens the page, with its growth highlighted
   assert.doesNotMatch(html, /class="tiles?|class="rail"/);
   const box = html.slice(html.indexOf('<section id="index">'), html.indexOf('id="signin" hidden'));
   assert.ok(box.length > 0 && !box.includes("</section>"), "the sign-in line sits in the MEMORY.md box");
-  const order = ["id=\"index\"", "id=\"moves-archive\"", "id=\"moves-queue\""].map((x) => html.indexOf(x));
+  const order = ["id=\"index\"", "id=\"merge\"", "id=\"moves-archive\""].map((x) => html.indexOf(x));
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `section order ${order}`);
 });
 
