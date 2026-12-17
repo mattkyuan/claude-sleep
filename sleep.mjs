@@ -17,6 +17,7 @@ import { fileURLToPath } from "node:url";
 import { frontmatter } from "./lib/memory.mjs";
 import { reviewHtml, pickerHtml } from "./lib/review.mjs";
 import { memoryGraph } from "./lib/graph.mjs";
+import { mapPageHtml, mapCsp } from "./lib/map.mjs";
 import { startServer } from "./lib/serve.mjs";
 import { spawn, execFile } from "node:child_process";
 import { indexSystemPrompt, buildIndexInput, parseIndexChanges, checkIndexChanges, applyChanges, indexFolder } from "./lib/index.mjs";
@@ -946,15 +947,17 @@ async function serveReview(flags) {
     const { loc, flags: f } = pick(url.searchParams.get("project"));
     const ctx = await context(f);
     const planned = planMoves(ctx.memDir, ctx.cand.list, ctx.cand.consolidate);
-    const graph = memoryGraph({ mem: ctx.mem, planned, drafts: readDrafts(ctx) });
-    return reviewHtml(reviewData(ctx, planned, purgeList(ctx, purgeDays(f, ctx.state))), { nonce, token, project: loc.key, projects: projects(), graph });
+    return reviewHtml(reviewData(ctx, planned, purgeList(ctx, purgeDays(f, ctx.state))), { nonce, token, project: loc.key, projects: projects() });
   };
   const port = flags.port != null ? Number(flags.port) : 8767;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("--port must be a port number");
-  // The old map page: the map is a view of the review page now.
+  // The 3D map, a page of its own: the folder now and as the whole plan would leave it.
   const renderMap = async (nonce, token, url) => {
-    const { loc } = pick(url.searchParams.get("project"));
-    return { redirect: `/?project=${encodeURIComponent(loc.key)}&view=map` };
+    const { loc, flags: f } = pick(url.searchParams.get("project"));
+    const ctx = await context(f);
+    const planned = planMoves(ctx.memDir, ctx.cand.list, ctx.cand.consolidate);
+    const graph = memoryGraph({ mem: ctx.mem, planned, drafts: readDrafts(ctx) });
+    return { html: mapPageHtml({ nonce, project: loc.key, graph }), csp: mapCsp(nonce) };
   };
   const js = (...p) => ({ path: path.join(path.dirname(CLI), ...p), type: "text/javascript; charset=utf-8" });
   const files = { "/vendor/graph3d.mjs": js("vendor", "graph3d.mjs"), "/lib/steps.mjs": js("lib", "steps.mjs"), "/lib/mapview.mjs": js("lib", "mapview.mjs") };

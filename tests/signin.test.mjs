@@ -67,17 +67,19 @@ test("a code pasted on the page reaches claude auth login, and only a sign-in ad
   assert.match(r.message, /browser/);
 });
 
-test("MEMORY.md comes first: its own tile, the first link in the rail, and the first section", async (t) => {
+test("MEMORY.md comes first: its box opens the page, with its growth highlighted and the sign-in line inside it", async (t) => {
   const { fx, flags } = setup();
   fs.mkdirSync(fx.state, { recursive: true });
   fs.writeFileSync(path.join(fx.state, "stats.jsonl"), JSON.stringify({ at: "2026-11-16T09:00:00.000Z", cmd: "report", files: { main: 1, consolidate: 0, archive: 0 }, indexTokens: 5 }) + "\n");
   const s = await serve(t, flags, fx, { SLEEP_CLAUDE: FAKE });
   const html = await page(s);
-  assert.match(html, /<a class="tile index" href="#index"><small>MEMORY\.md<\/small><b>[\d,]+ tokens<\/b><i>loaded every session, \+[\d,]+ since 2026-11-16<\/i><\/a>/);
-  assert.match(html, /<nav class="rail"><a href="#index">MEMORY\.md/);
+  assert.match(html, /<span class="grew">up [\d,]+ tokens since 2026-11-16<\/span>/);
+  assert.match(html, /<main>\s*<section id="index">/, "nothing comes between the header and the MEMORY.md box");
+  assert.doesNotMatch(html, /class="tiles?|class="rail"/);
+  const box = html.slice(html.indexOf('<section id="index">'), html.indexOf('id="signin" hidden'));
+  assert.ok(box.length > 0 && !box.includes("</section>"), "the sign-in line sits in the MEMORY.md box");
   const order = ["id=\"index\"", "id=\"moves-archive\"", "id=\"moves-queue\""].map((x) => html.indexOf(x));
   assert.ok(order.every((x, i) => x > 0 && (i === 0 || x > order[i - 1])), `section order ${order}`);
-  assert.match(html, /id="signin" hidden/, "the sign-in bar is there, hidden until the page checks");
 });
 
 test("an empty Apply is refused and moves nothing", async (t) => {

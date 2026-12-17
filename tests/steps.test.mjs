@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { mem, fixture, standard, serve } from "./helpers.mjs";
-import { applySteps, defaultTicks, floorCounts, stepForSection } from "../lib/steps.mjs";
+import { applySteps, defaultTicks, floorCounts } from "../lib/steps.mjs";
 
 // a and b are unused feedback planned for Consolidate, q already waits there, k stays, x is planned for Archive.
 // d1 merges a and b; d2 merges q and k (k never reaches Consolidate); d3 merges q but a source changed.
@@ -62,10 +62,6 @@ test("a ticked draft does not merge when a source never reaches Consolidate, cha
   assert.equal(at(h)["d4.md"], ",,queue,", "d1 already merged a");
 });
 
-test("each page section names the step it shows", () => {
-  assert.deepEqual(["moves-archive", "moves-queue", "drafts", "apply", "links", "index"].map(stepForSection), [1, 1, 2, 3, null, null]);
-});
-
 // The parity test: the folder a real Apply leaves matches the Applied step for the same ticks.
 const THETA = "Theta says to run the slow browser suite only on the merge queue.", IOTA = "Iota says retry a flaky test once.";
 test("a real Apply with chosen ticks leaves every memory where the Applied step says", async (t) => {
@@ -84,7 +80,8 @@ test("a real Apply with chosen ticks leaves every memory where the Applied step 
   draft("alpha_more.md", ["alpha.md"], "Alpha again.");
   const s = await serve(t, flags, fx);
   const cookie = (await s.req("GET", `/?token=${s.token}`)).headers["set-cookie"][0].split(";")[0];
-  const html = (await s.req("GET", "/", { headers: { Cookie: cookie } })).body;
+  const key = JSON.parse(/, P = ("[^"]*")/.exec((await s.req("GET", "/", { headers: { Cookie: cookie } })).body)[1]);
+  const html = (await s.req("GET", `/map?project=${encodeURIComponent(key)}`, { headers: { Cookie: cookie } })).body;
   const g = JSON.parse(/<script type="application\/json" id="graph">([\s\S]*?)<\/script>/.exec(html)[1]);
   const plannedArchive = g.nodes.filter((n) => n.plan === "archive").map((n) => n.id);
   assert.ok(plannedArchive.length >= 2, plannedArchive.join());
