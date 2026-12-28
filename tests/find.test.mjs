@@ -24,6 +24,17 @@ test("the guard refuses a read or search outside the arm, and anything it cannot
   assert.ok(denied(ask("not json")) && denied(ask("{}")));
 });
 
+test("the guard lets a read follow a link to the archive beside memory, and still refuses the logs next to it", () => {
+  const t = tmp(), key = path.join(t, "key"), memDir = path.join(key, "memory"), cwd = path.join(t, "work"), arc = path.join(key, "sleep", "archive");
+  for (const d of [memDir, cwd, arc]) fs.mkdirSync(d, { recursive: true });
+  const denied = (tool_name, tool_input, args) => /deny/.test(spawnSync(process.execPath, [path.join(ROOT, "eval", "guard.mjs"), ...args], { input: JSON.stringify({ tool_name, tool_input }), encoding: "utf8" }).stdout);
+  const link = `${memDir}/../sleep/archive/a.md`, all = [memDir, cwd, arc];
+  assert.deepEqual([denied("Read", { file_path: link }, all), denied("Grep", { pattern: "x", path: arc }, all)], [false, false]);
+  assert.ok(denied("Read", { file_path: link }, [memDir, cwd]), "an arm with no archive beside it");
+  for (const p of [`${memDir}/../log.jsonl`, `${arc}/../moves.json`]) assert.ok(denied("Read", { file_path: p }, all), p);
+  for (const p of [key, path.join(key, "sleep")]) assert.ok(denied("Grep", { pattern: "x", path: p }, all), p);
+});
+
 const SRC = mem("cache_window", "project", "How long the edge cache holds a page", "The edge cache holds a page for 417 seconds.");
 const texts = new Map([["cache_window.md", SRC], ["hub.md", "- [Cache](cache_window.md): purge rules for pages\n"], ["MEMORY.md", "- [Hub](hub.md)\n"]]);
 const good = { id: "q1", kind: "fact", source: "cache_window.md", must: ["\\b417\\b"], prompt: `After how many seconds does a stored page expire at the edge? ${ASK}` };
@@ -97,4 +108,24 @@ test("check, run and report work together, and a call the guard refused does not
   assert.deepEqual([recs.length, recs.every((r) => r.status === "ok" && r.refused === 1)], [4, true]);
   const rep = node("find.mjs", ["report", "--dir", dir]);
   assert.match(rep.stdout, /\| A \| all \| 2 \| 4 \| 100% \| 100% \| 100% \| 0% \| 2\.0 \|/);
+});
+
+test("an arm made from a folder with sleep/archive beside it brings the archive, and a find there is not a live one", () => {
+  const t = tmp(), dir = path.join(t, "eval"), F = path.join(t, "F", "memory"), arc = path.join(t, "F", "sleep", "archive"), home = path.join(t, "home"), config = path.join(t, "config");
+  for (const d of [dir, F, arc, home, config]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(F, "MEMORY.md"), "- [Hub](hub.md)\n"); fs.writeFileSync(path.join(arc, "cache_window.md"), SRC);
+  fs.writeFileSync(path.join(dir, "probes.json"), JSON.stringify({ probes: [good] }));
+  const env = { ...process.env, HOME: home, SLEEP_CLAUDE: path.join(ROOT, "tests", "fake-eval-claude.mjs") };
+  const node = (...args) => spawnSync(process.execPath, [path.join(ROOT, "eval", "run.mjs"), ...args], { encoding: "utf8", env });
+  node("freeze", "--dir", dir);
+  const run = () => node("run", "--dir", dir, "--model", "sonnet", "--config", config, "--work", path.join(t, "work"), "--arm", `F=${F}`, "--repeats", "1");
+  assert.equal(run().status, 0);
+  const [a] = JSON.parse(fs.readFileSync(path.join(dir, "arms.json"), "utf8")).arms;
+  const copy = path.join(a.memDir, "..", "sleep", "archive", "cache_window.md");
+  assert.equal(fs.readFileSync(copy, "utf8"), SRC);
+  fs.appendFileSync(copy, "changed\n");
+  assert.match(run().stderr, /changed since the run started/);
+  const rec = { answer: "417", tools: [{ id: "1", name: "Read", input: { file_path: copy } }] };
+  const s = score(rec, [{ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "1", content: SRC }] } }], good);
+  assert.deepEqual([s.found, s.live], [true, false]);
 });

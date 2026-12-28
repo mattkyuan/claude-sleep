@@ -33,6 +33,10 @@ function freeze(dir) {
   console.log(`Frozen. Commit these hashes before any answer:\n  probes.json ${h.probes}\n  rubric.md   ${h.rubric}`);
 }
 
+// Since 0.1.7 sleep's archive sits beside the memory folder, as sleep/archive. An arm made from such a folder brings it.
+const archiveOf = (memDir) => { const d = path.join(memDir, "..", "sleep", "archive"); return fs.existsSync(d) ? d : null; };
+const hashArm = (memDir) => { const a = archiveOf(memDir); return a ? sha(`${hashDir(memDir)} ${hashDir(a)}`) : hashDir(memDir); };
+
 // The arms, made once per eval folder and checked on every resume.
 function arms(dir, flags, config, work) {
   const want = flags.arm.map((a) => {
@@ -46,9 +50,9 @@ function arms(dir, flags, config, work) {
   if (new Set(want.map((a) => a.label)).size !== want.length) throw new Error("Arm labels must differ.");
   const have = readJSON(manifestFile(dir), null);
   if (have) {
-    const same = have.arms.length === want.length && want.every((a, i) => have.arms[i].label === a.label && have.arms[i].source === a.source && hashDir(a.source) === have.arms[i].hash);
+    const same = have.arms.length === want.length && want.every((a, i) => have.arms[i].label === a.label && have.arms[i].source === a.source && hashArm(a.source) === have.arms[i].hash);
     if (!same || have.config !== config || have.work !== work) throw new Error("The arms, their folders or their contents changed since this eval started. Use a new --dir.");
-    for (const a of have.arms) if (hashDir(a.memDir) !== a.hash) throw new Error(`The memory copy for arm ${a.label} changed since the run started.`);
+    for (const a of have.arms) if (hashArm(a.memDir) !== a.hash) throw new Error(`The memory copy for arm ${a.label} changed since the run started.`);
     return have;
   }
   const out = { config, work, model: null, arms: [] };
@@ -59,7 +63,10 @@ function arms(dir, flags, config, work) {
     const memDir = path.join(config, "projects", keyOf(real(cwd)), "memory");
     fs.rmSync(memDir, { recursive: true, force: true });
     fs.cpSync(a.source, memDir, { recursive: true, preserveTimestamps: true });
-    out.arms.push({ ...a, id, cwd: real(cwd), memDir, hash: hashDir(a.source) });
+    const beside = path.join(memDir, "..", "sleep", "archive");
+    fs.rmSync(beside, { recursive: true, force: true });
+    if (archiveOf(a.source)) fs.cpSync(archiveOf(a.source), beside, { recursive: true, preserveTimestamps: true });
+    out.arms.push({ ...a, id, cwd: real(cwd), memDir, hash: hashArm(a.source) });
   }
   writeJSON(manifestFile(dir), out);
   return out;
@@ -78,7 +85,7 @@ function cleanEnv(from, config) {
 }
 
 function call(bin, arm, probe, model, config, timeout) {
-  const settings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: [process.execPath, GUARD, arm.memDir, arm.cwd].map(q).join(" ") }] }] } });
+  const settings = JSON.stringify({ hooks: { PreToolUse: [{ matcher: "*", hooks: [{ type: "command", command: [process.execPath, GUARD, arm.memDir, arm.cwd, ...(archiveOf(arm.memDir) ? [archiveOf(arm.memDir)] : [])].map(q).join(" ") }] }] } });
   const env = cleanEnv(process.env, config);
   const args = ["-p", probe.prompt, "--model", model, "--tools", "Read,Grep,Glob", "--strict-mcp-config", "--disable-slash-commands", "--settings", settings, "--output-format", "stream-json", "--verbose"];
   const r = spawnSync(bin, args, { cwd: arm.cwd, env, encoding: "utf8", timeout: timeout * 1000, maxBuffer: 64 << 20 });
@@ -103,7 +110,7 @@ function check(events, r, arm, probe, state, wantModel) {
   if (auto !== arm.memDir) throw new Error(`${where} loaded memory from ${auto || "nowhere"}, not the arm's copy ${arm.memDir}. Stopped.`);
   if (/^claude-/.test(wantModel) && init.model !== wantModel) throw new Error(`${where} ran ${init.model}, not ${wantModel}. Stopped.`);
   if (state.model && init.model !== state.model) throw new Error(`${where} ran ${init.model}, but earlier calls ran ${state.model}. Stopped.`);
-  if (hashDir(arm.memDir) !== arm.hash) throw new Error(`The memory copy for arm ${arm.label} changed during ${where}. Stopped; start a new eval folder.`);
+  if (hashArm(arm.memDir) !== arm.hash) throw new Error(`The memory copy for arm ${arm.label} changed during ${where}. Stopped; start a new eval folder.`);
   return { init, result };
 }
 
@@ -113,7 +120,7 @@ function record(events, arm, probe, rep, init, result) {
   const outside = [], reads = [];
   let refused = 0;
   for (const t of tools) {
-    const r = results.get(t.id), bad = outsideOf(t, arm.cwd, arm.memDir);
+    const r = results.get(t.id), bad = outsideOf(t, arm.cwd, arm.memDir, archiveOf(arm.memDir));
     // A call the guard refused read nothing. Only the guard's own words, on an error, count as a refusal.
     if (r?.is_error && textOf(r).includes(REFUSED)) { refused++; continue; }
     outside.push(...bad);

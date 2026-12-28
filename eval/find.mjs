@@ -48,7 +48,7 @@ const bare = (s) => s.replace(/<system-reminder>[\s\S]*?<\/system-reminder>/g, "
 
 // Where the value came from in one result: "live", "archive" (a retired original), or neither. A Grep line names its
 // file; a Read, or a Grep of one file, is placed by the path it was given.
-export const ARCHIVED = /(^|\/)memory-archive(\/|$)/;
+export const ARCHIVED = /(^|\/)(memory-archive|sleep\/archive)(\/|$)/;
 function placesOf(tool, text, re) {
   const given = String(tool.input?.file_path ?? tool.input?.path ?? ""), out = new Set();
   if (tool.name === "Read") { if (re.test(bare(text))) out.add(ARCHIVED.test(given) ? "archive" : "live"); return out; }

@@ -140,6 +140,19 @@ Hashes: probes `b6c99137`, arm D `d81344dd`.
 
 **So:** the archive can move out of the folder Claude searches, and a merged memory's description should name each case it covers. The next step is planned in `2026-12-28-archive-outside-memory.md`.
 
+## The layout 0.1.7 makes (registered 2026-12-28, before any of its calls)
+
+Arm D had its archive deleted by hand. Arm F is arm C after the real `move-archive --apply`: sleep's 175 originals sit beside the memory folder, and the 24 items others had put in `memory-archive/` are still inside it. Every other file is the same as in D, so a result that differs from D's comes from those items, from the archive beside memory, or from chance. No live file in F links to the archive beside memory: all 175 were merged, and their links point at the merged memory.
+
+Same 63 questions, 3 repeats, 189 calls, same model. The guard now lets a call read the archive beside memory, by any path, and still refuses the session logs next to it.
+
+- **Main measure:** found in live files, merged group (47 questions), F minus A, with the same paired bootstrap. This is the measure the old layout failed. Either archive counts as not live. A's answers come from the harm check, so their results were known when this was written and the arms are not interleaved.
+- **PASS:** the interval's lower end is above -12 points and the interval is not wholly below 0.
+- **FAIL:** the interval is wholly below 0. **UNDECIDED:** anything else.
+- **Described only:** found anywhere, F minus D and F minus C, the other groups, how many calls reached the archive beside memory, and what the guard refused.
+
+Hashes: probes `b6c99137`, arm F `cbae4f2b`.
+
 ## Full run
 
 Dropped after the pilot; kept as the record of what was planned. The survivors, 2 arms, 5 repeats: about 600 calls on the subscription, interleaved. Before any answer, a commit freezes the hashes of the questions and arms, and these bars. The difference is C minus A in points found in live files, with a 95% interval from a bootstrap over questions.
