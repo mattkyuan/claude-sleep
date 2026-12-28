@@ -1,6 +1,6 @@
 # Plan: are memories easier to find after a sleep run? (2026-12-03, revised 2026-12-04)
 
-Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm was approved and registered 2026-12-28, see Harm check. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
+Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm ran 2026-12-28: HARM on the registered measure, because Claude often read the archived original instead of the merged memory; right answers did not fall. See Harm check result. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
 
 ## Question
 
@@ -92,6 +92,23 @@ The same 63 questions, both arms, 3 repeats, interleaved: 378 calls to `claude-s
 - Arm A sits near 98%, so this cannot show a benefit.
 
 Hashes: probes `b6c99137`, arm A `780ad9dc`, arm C `b04bfea0`.
+
+### Harm check result (2026-12-28): HARM on the registered measure
+
+`claude-sonnet-5-5`, Claude Code 2.1.333, 378 calls, none void. C minus A, 95% interval in points.
+
+| Merged group, 47 questions | A, before | C, after | Difference |
+|---|---|---|---|
+| Found in live files (registered) | 92% | 81% | -11.3 [-22.0, -1.4] |
+| Found anywhere, archive included (described only) | 92% | 97% | +5.0 [0.0, +11.3] |
+
+- **Right answers did not fall.** All of the drop is 23 C calls that answered right from a retired original in `memory-archive/` and never saw the value in a live file. C got 4 merged calls wrong, A 11.
+- **Why:** Grep searches the whole memory folder, archive included. The originals still match the task's words, so Claude opened those. The MEMORY.md line that says to look in the archive last did not stop it. In 14 of the 23 no search result named the merged file; in 9 one did, and the value still came from the archive.
+- **No fact was lost.** Every value is in a live file of C.
+- **What this means:** the archive is carrying part of the finding. A fix made only to a merged memory can be missed, because Claude may read the old original.
+- **Not known:** whether Claude would find the merged memory if the archive were gone, or would fail.
+- Kept (11 questions): no difference. Queued (5): -6.7, one call, too few to read.
+- Arm A scored 92% on merged questions here against 98% in the pilot, same model and version, so a few points move between runs.
 
 ## Full run
 
