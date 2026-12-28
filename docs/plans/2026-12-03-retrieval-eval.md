@@ -1,6 +1,6 @@
 # Plan: are memories easier to find after a sleep run? (2026-12-03, revised 2026-12-04)
 
-Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm ran 2026-12-28: HARM on the registered measure, because Claude often read the archived original instead of the merged memory; right answers did not fall. See Harm check result. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
+Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm ran 2026-12-28: HARM on the registered measure, because Claude often read the archived original instead of the merged memory; right answers did not fall. A third run without the archive found the facts as often as before sleep: STILL FOUND. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
 
 ## Question
 
@@ -121,6 +121,24 @@ Would Claude find the merged memory if the originals were not there to read? Arm
 - **Described only:** D minus C, the other groups, calls to find, and the questions C answered from the archive.
 
 Hashes: probes `b6c99137`, arm D `d81344dd`.
+
+### Without the archive, result (2026-12-28): STILL FOUND
+
+189 calls, none void, same model and Claude Code version as the harm check. No live file in arm D lacks a value the questions ask for.
+
+| Merged group, 47 questions | Found | Against D, 95% interval in points |
+|---|---|---|
+| A, before sleep | 92.2% | D is +2.8 [-2.8, +9.9] (registered) |
+| C, after sleep | 97.2% | D is -2.1 [-6.4, +0.7] |
+| D, after sleep, no archive | 95.0% | |
+
+- **The 13 questions C had answered from the archive:** D found the value in 37 of 39 calls, now from the merged memory. The archive was a shortcut, not a need.
+- **One question got worse without it:** found 3 of 3 in A and C, 1 of 3 in D. Claude searched for a word from the task that no live file in D holds. The number survived the merge; the word that leads to it did not.
+- Two other merged questions lost one call of three each. One more was missed in every call of all three arms.
+- Kept: one question, found once of three in A and C, never in D. Queued: 15 of 15.
+- **Limits:** A and D were not run side by side, and one folder and one model were tested. Claude had only Read, Grep and Glob, and was told to check memory.
+
+**So:** the archive can move out of the folder Claude searches, and a merge should keep the words someone would search for.
 
 ## Full run
 
