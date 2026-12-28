@@ -110,6 +110,18 @@ Hashes: probes `b6c99137`, arm A `780ad9dc`, arm C `b04bfea0`.
 - Kept (11 questions): no difference. Queued (5): -6.7, one call, too few to read.
 - Arm A scored 92% on merged questions here against 98% in the pilot, same model and version, so a few points move between runs.
 
+## Without the archive (registered 2026-12-28, before any of its calls)
+
+Would Claude find the merged memory if the originals were not there to read? Arm D is arm C with `memory-archive/` removed, and the archive dropped from the MEMORY.md line that says where to look. Other links into the archive stay as they are, now broken. Same 63 questions, 3 repeats, 189 calls, same model.
+
+- **Main measure:** found, merged group (47 questions), D minus A, with the same paired bootstrap. A's answers come from the harm check, whose results were known when this was written, so the two arms are not interleaved.
+- **HARDER TO FIND:** the interval is wholly below 0. Merged memories need more of their originals' words before the archive can move.
+- **STILL FOUND:** the interval's lower end is above -12 points and the interval is not wholly below 0. The archive can move out of the searched folder.
+- **UNDECIDED:** anything else.
+- **Described only:** D minus C, the other groups, calls to find, and the questions C answered from the archive.
+
+Hashes: probes `b6c99137`, arm D `d81344dd`.
+
 ## Full run
 
 Dropped after the pilot; kept as the record of what was planned. The survivors, 2 arms, 5 repeats: about 600 calls on the subscription, interleaved. Before any answer, a commit freezes the hashes of the questions and arms, and these bars. The difference is C minus A in points found in live files, with a 95% interval from a bootstrap over questions.
