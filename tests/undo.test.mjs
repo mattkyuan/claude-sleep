@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
+import { keepDates } from "../lib/archive.mjs";
 import { mem, fixture, standard, BETA, DELTA } from "./helpers.mjs";
 
 const THETA = "Theta says to run the slow browser suite only on the merge queue.";
@@ -190,4 +191,11 @@ test("an undo record that names a file outside the archive is not followed", () 
   fs.writeFileSync(path.join(fx.state, "undo.json"), JSON.stringify(steps));
   ok(["undo"]);
   assert.equal(fs.readFileSync(target, "utf8"), "not sleep's\n");
+});
+
+// Some systems read a whole millisecond back as 973.999. CI has seen it; this passes that value in directly.
+test("a date that reads back a hair short is put back whole, not a millisecond early", () => {
+  const { fx } = setup(), f = path.join(fx.memDir, "alpha.md"), ms = 1790660333974;
+  keepDates(f, { birthtimeMs: ms - 0.001, atimeMs: ms - 0.001, mtimeMs: ms - 0.001 });
+  assert.ok(Math.abs(fs.statSync(f).mtimeMs - ms) < 0.01, String(fs.statSync(f).mtimeMs));
 });
