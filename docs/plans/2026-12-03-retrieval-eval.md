@@ -133,12 +133,12 @@ Hashes: probes `b6c99137`, arm D `d81344dd`.
 | D, after sleep, no archive | 95.0% | |
 
 - **The 13 questions C had answered from the archive:** D found the value in 37 of 39 calls, now from the merged memory. The archive was a shortcut, not a need.
-- **One question got worse without it:** found 3 of 3 in A and C, 1 of 3 in D. Claude searched for a word from the task that no live file in D holds. The number survived the merge; the word that leads to it did not.
+- **One question got worse without it:** found 3 of 3 in A and C, 1 of 3 in D. The merged memory holds the fact and the word for it, but in the two misses Claude's search returned only its first 30 lines, without that memory. The original's name and description were about the subject; the merged memory's are about the general lesson.
 - Two other merged questions lost one call of three each. One more was missed in every call of all three arms.
 - Kept: one question, found once of three in A and C, never in D. Queued: 15 of 15.
 - **Limits:** A and D were not run side by side, and one folder and one model were tested. Claude had only Read, Grep and Glob, and was told to check memory.
 
-**So:** the archive can move out of the folder Claude searches, and a merge should keep the words someone would search for.
+**So:** the archive can move out of the folder Claude searches, and a merged memory's description should name each case it covers. The next step is planned in `2026-12-28-archive-outside-memory.md`.
 
 ## Full run
 
