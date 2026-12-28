@@ -23,11 +23,13 @@ function setup() {
   const cli = (args) => fx.run([...args, "--project", fx.project, "--state", fx.state, "--days", "60"]);
   const ok = (args) => { const r = cli(args); assert.equal(r.status, 0, r.stderr); return r; };
   const git = (...a) => spawnSync("git", ["-C", fx.memDir, ...a], { encoding: "utf8" }).stdout.trim();
-  // Every file in the memory folder (not .git) with its text, and sleep's records.
+  // Every file in the memory folder (not .git) and the archive with its text, and sleep's records.
+  const arc = path.join(fx.memDir, "../sleep/archive");
   const tree = () => {
     const out = {};
     const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name === ".git") continue; const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out[path.relative(fx.memDir, p)] = fs.readFileSync(p, "utf8"); } };
     walk(fx.memDir);
+    if (fs.existsSync(arc)) walk(arc);
     return out;
   };
   const moves = () => { try { return JSON.parse(fs.readFileSync(path.join(fx.state, "moves.json"), "utf8")); } catch { return []; } };
@@ -36,7 +38,7 @@ function setup() {
     fs.mkdirSync(path.join(fx.state, "drafts"), { recursive: true });
     fs.writeFileSync(path.join(fx.state, "drafts", into), `---\nname: ${into.slice(0, -3)}\ndescription: merged\nsleep_sources: ${sources.join(", ")}\nmetadata:\n  type: feedback\n---\n\n${body}\n`);
   };
-  return { fx, cli, ok, git, tree, moves, stateFile, draftOf };
+  return { fx, arc, cli, ok, git, tree, moves, stateFile, draftOf };
 }
 
 test("undo after a merge puts back the files, the links, the move records and the draft", () => {
@@ -64,8 +66,8 @@ test("undo after a merge puts back the files, the links, the move records and th
 test("one Apply is one step: undo takes back every commit made under the same run, newest step first", () => {
   const { fx, ok, cli, tree, moves } = setup();
   // An older copy of the same name already in the archive, as in a folder tidied by hand before sleep.
-  fs.mkdirSync(path.join(fx.memDir, "memory-archive"));
-  fx.write("memory-archive/theta.md", mem("theta", "feedback", "Old slow suite", THETA), 200);
+  fs.mkdirSync(path.join(fx.memDir, "../sleep/archive"), { recursive: true });
+  fx.write("../sleep/archive/theta.md", mem("theta", "feedback", "Old slow suite", THETA), 200);
   const created = () => Object.fromEntries(fx.report(["--days", "60"]).files.map((f) => [f.rel, f.created]));
   const createdStart = created();
   const start = tree();
@@ -151,4 +153,41 @@ test("a step whose commit left the history cannot be undone, and says so", () =>
   assert.notEqual(r.status, 0);
   assert.match(r.stderr, /no longer in the memory folder's history/);
   assert.equal(git("status", "--porcelain"), "");
+});
+
+test("undo gives an archive copy that was edited since a place of its own, and names it", () => {
+  const { fx, arc, ok, tree } = setup();
+  const start = tree();
+  ok(["archive", "--apply"]);
+  fs.appendFileSync(path.join(arc, "beta.md"), "Written in the archive since.\n");
+  const r = ok(["undo"]);
+  assert.deepEqual(tree(), start, "the folder is as before, and nothing is left in the archive");
+  const saved = /beta\.md was edited in the archive since: that text is in (\S+)/.exec(r.stdout)?.[1];
+  assert.ok(saved, r.stdout);
+  assert.match(fs.readFileSync(path.join(saved, "archive", "beta.md"), "utf8"), /Written in the archive since/);
+});
+
+test("undo brings back a purged file, whose text is in no commit of that step", () => {
+  const { fx, arc, ok, tree, stateFile } = setup();
+  ok(["archive", "--apply"]);
+  const f = path.join(fx.state, "moves.json");
+  fs.writeFileSync(f, JSON.stringify(JSON.parse(stateFile("moves.json")).map((m) => ({ ...m, at: new Date(Date.now() - 40 * 864e5).toISOString() }))));
+  const before = tree(), when = fs.statSync(path.join(arc, "gamma.md")).mtimeMs;
+  ok(["archive", "--apply", "--purge-after", "30"]);
+  assert.ok(!fs.existsSync(path.join(arc, "gamma.md")));
+  assert.match(ok(["undo", "--list"]).stdout, /purged/);
+  assert.doesNotMatch(ok(["undo"]).stdout, /null/);
+  assert.deepEqual(tree(), before);
+  assert.equal(fs.statSync(path.join(arc, "gamma.md")).mtimeMs, when, "with its date");
+});
+
+test("an undo record that names a file outside the archive is not followed", () => {
+  const { fx, ok, stateFile } = setup();
+  ok(["archive", "--apply"]);
+  const target = path.join(fx.pdir, "precious.md"); fs.writeFileSync(target, "not sleep's\n");
+  const steps = JSON.parse(stateFile("undo.json"));
+  for (const p of ["../precious.md", "../sleep/archive/../../precious.md"]) steps.at(-1).outside.push({ path: p, before: null, after: null });
+  fs.writeFileSync(path.join(fx.state, "undo.json"), JSON.stringify(steps));
+  ok(["undo"]);
+  assert.equal(fs.readFileSync(target, "utf8"), "not sleep's\n");
 });

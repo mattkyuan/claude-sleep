@@ -51,8 +51,8 @@ test("a memory is filed under the linking file with the most links, the same in 
   // Links to files that are not there do not count.
   fx.write("c_note.md", mem("c_note", "user", "C note", "Related: [[theta]], [gone](gone1.md), [gone](gone2.md), [gone](gone3.md)."));
   // A file sleep archived is never a topic, however much it links to.
-  fs.mkdirSync(path.join(fx.memDir, "memory-archive"), { recursive: true });
-  fs.writeFileSync(path.join(fx.memDir, "memory-archive", "old_hub.md"), mem("old_hub", "project", "Old hub", "[[theta]] [[iota]] [[kappa]] [[alpha]] [[hub_ops]]"));
+  fs.mkdirSync(path.join(fx.memDir, "../sleep/archive"), { recursive: true });
+  fs.writeFileSync(path.join(fx.memDir, "../sleep/archive", "old_hub.md"), mem("old_hub", "project", "Old hub", "[[theta]] [[iota]] [[kappa]] [[alpha]] [[hub_ops]]"));
   // Planned, not queued yet: the same rule applies.
   fx.write("lambda.md", mem("lambda", "feedback", "Lambda", "Lambda says to pin the browser version used by the suite."));
   fx.write("b_note.md", mem("b_note", "user", "B note", "Related: [[lambda]]."));
@@ -60,7 +60,7 @@ test("a memory is filed under the linking file with the most links, the same in 
   const q = JSON.parse(ok(["queue", "--json"]).stdout);
   const topic = (n) => q.topics.find((t) => t.files.some((f) => f.name === n))?.topic;
   assert.deepEqual([topic("theta.md"), topic("iota.md")], ["hub_testing.md", "hub_testing.md"]);
-  const m = readMemory(fx.memDir, { archived: ["memory-archive/old_hub.md"] });
+  const m = readMemory(fx.memDir, { archived: ["../sleep/archive/old_hub.md"] });
   assert.ok(m.files.find((f) => f.name === "theta.md").linkedFrom.includes("old_hub.md"), "the archived hub is read and links to theta");
   const g = memoryGraph({ mem: m, planned: [], drafts: [] });
   assert.equal(g.nodes.find((n) => n.id === "theta.md").hub, "hub_testing.md", "the map agrees");
@@ -74,12 +74,12 @@ test("merged archives the sources, points their links at the merged file, and co
   fs.writeFileSync(path.join(fx.memDir, "browser_tests.md"), mem("browser_tests", "feedback", "Browser test rules", `${THETA}\n${IOTA}`));
   ok(["merged", "--into", "browser_tests.md", "theta.md", "iota.md"]);
   assert.ok(!fs.existsSync(path.join(fx.memDir, "consolidate", "theta.md")));
-  assert.ok(fs.existsSync(path.join(fx.memDir, "memory-archive", "theta.md")));
-  assert.ok(fs.existsSync(path.join(fx.memDir, "memory-archive", "iota.md")));
+  assert.ok(fs.existsSync(path.join(fx.memDir, "../sleep/archive", "theta.md")));
+  assert.ok(fs.existsSync(path.join(fx.memDir, "../sleep/archive", "iota.md")));
   assert.equal(fs.readFileSync(path.join(fx.memDir, "hub_testing.md"), "utf8").split("\n").find((l) => l.startsWith("- ")), "- [slow suite](browser_tests.md) · [flaky](browser_tests.md)");
   const moves = JSON.parse(fs.readFileSync(path.join(fx.state, "moves.json"), "utf8"));
   const merged = moves.filter((m) => m.kind === "merged");
-  assert.deepEqual(merged.map((m) => [m.name, m.into, m.to]).sort(), [["iota.md", "browser_tests.md", "memory-archive/iota.md"], ["theta.md", "browser_tests.md", "memory-archive/theta.md"]]);
+  assert.deepEqual(merged.map((m) => [m.name, m.into, m.to]).sort(), [["iota.md", "browser_tests.md", "../sleep/archive/iota.md"], ["theta.md", "browser_tests.md", "../sleep/archive/theta.md"]]);
   // [[slug]] links follow the merge too; the label after | stays.
   assert.match(fs.readFileSync(path.join(fx.memDir, "consolidate", "kappa.md"), "utf8"), /See \[\[browser_tests\]\] and \[\[browser_tests\|the flaky rule\]\]\./);
   assert.match(git("log", "-1", "--format=%s"), /^sleep: merged 2 into browser_tests\.md$/);

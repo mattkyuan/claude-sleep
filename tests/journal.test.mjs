@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
-import { mem, fixture, standard, ROOT, CLI, BETA, DELTA } from "./helpers.mjs";
+import { mem, fixture, standard, asOldLayout, ROOT, CLI, BETA, DELTA } from "./helpers.mjs";
 import { openJournal } from "../lib/journal.mjs";
 
 const PRELOAD = pathToFileURL(path.join(ROOT, "tests", "crash-at.mjs")).href;
@@ -37,11 +37,13 @@ function world(fx) {
   const out = {};
   const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { if (e.name === ".git") continue; const p = path.join(d, e.name); if (e.isDirectory()) walk(p); else out[path.relative(fx.memDir, p)] = `${fs.statSync(p).mtime.toISOString().slice(0, 10)}\n${read(p)}`; } };
   walk(fx.memDir);
+  const arc = path.join(fx.memDir, "../sleep/archive");
+  if (fs.existsSync(arc)) walk(arc);
   const state = {};
   for (const f of ["moves.json", "undo.json", "drafts.json", "notes.json", "drafts/browser_tests.md"]) {
     const t = read(path.join(fx.state, f));
     // Absent and empty records mean the same; times, hashes and run ids differ from run to run.
-    state[f] = t == null || /^(\[\]|\{\})\s*$/.test(t) ? null : t.replace(/"(at|commit|run|mergedAt|restoredAt|undone|undoneBy)": "[^"]*"/g, '"$1"').replace(/"\{\\"kind[^\n]*/g, "");
+    state[f] = t == null || /^(\[\]|\{\})\s*$/.test(t) ? null : t.replace(/"(at|commit|run|mergedAt|restoredAt|undone|undoneBy)": "[^"]*"/g, '"$1"').replace(/"dates": \{[^}]*\}/g, '"dates"').replace(/"\{\\"kind[^\n]*/g, "");
   }
   return { files: out, state };
 }
@@ -57,6 +59,7 @@ const STEPS = {
   "archive --apply": { prep: () => {}, args: ["archive", "--apply"] },
   merged: { prep: ({ fx, ok }) => { ok(["archive", "--apply"]); draft(fx); }, args: merge },
   "restore --all": { prep: ({ ok }) => ok(["archive", "--apply"]), args: ["restore", "--all"] },
+  "move-archive": { prep: ({ fx, ok }) => { ok(["archive", "--apply"]); asOldLayout(fx); }, args: ["move-archive", "--apply"] },
   undo: { prep: ({ fx, ok }) => { ok(["archive", "--apply"]); draft(fx); ok(merge); }, args: ["undo"] },
   "index-apply": { prep: ({ fx }) => fs.writeFileSync(path.join(fx.claude, "changes.json"), JSON.stringify([{ kind: "graduate", reason: "closed", hub: "hub_ops.md", old: "- [Alpha](alpha.md): deploys", new: "", add: "- [Alpha](alpha.md): deploys" }])), args: null },
 };
@@ -89,12 +92,12 @@ for (const [name, step] of Object.entries(STEPS)) for (const how of ["before", "
   });
 }
 
-// The first change at which the folder is half moved: some file is in memory-archive/ and moves.json is not written.
+// The first change at which the folder is half moved: some file is in ../sleep/archive/ and moves.json is not written.
 let half = 1;
 function halfway(s, args = ["archive", "--apply"]) {
   for (let n = half; n < 200; n++) {
     s.crash(args, n);
-    if (fs.existsSync(path.join(s.fx.memDir, "memory-archive")) && fs.existsSync(path.join(s.fx.memDir, "consolidate"))) return (half = n);
+    if (fs.existsSync(path.join(s.fx.memDir, "../sleep/archive")) && fs.existsSync(path.join(s.fx.memDir, "consolidate"))) return (half = n);
     s.ok(["recover"]);
   }
   throw new Error("never halfway");
@@ -111,7 +114,7 @@ test("an interrupted run: reading commands say so and change nothing, undo takes
   halfway(s);
   const again = s.ok(["archive", "--apply"]);
   assert.match(again.stdout + again.stderr, /Put back/);
-  assert.equal(JSON.parse(read(path.join(s.fx.state, "moves.json"))).filter((m) => m.status === "active").length, fs.readdirSync(path.join(s.fx.memDir, "memory-archive")).length + fs.readdirSync(path.join(s.fx.memDir, "consolidate")).length, "every moved file has its record");
+  assert.equal(JSON.parse(read(path.join(s.fx.state, "moves.json"))).filter((m) => m.status === "active").length, fs.readdirSync(path.join(s.fx.memDir, "../sleep/archive")).length + fs.readdirSync(path.join(s.fx.memDir, "consolidate")).length, "every moved file has its record");
 });
 
 test("recover keeps what another session wrote after the crash", () => {
@@ -120,20 +123,20 @@ test("recover keeps what another session wrote after the crash", () => {
   fs.appendFileSync(index, "- [New](new.md): written since\n");
   fs.appendFileSync(hub, "\n\nA paragraph written since.\n");
   fs.writeFileSync(path.join(s.fx.memDir, "new.md"), mem("new", "project", "New", "Written since the crash."));
-  const moved = fs.readdirSync(path.join(s.fx.memDir, "memory-archive"))[0];
-  fs.appendFileSync(path.join(s.fx.memDir, "memory-archive", moved), "An edit to the moved copy.\n");
+  const moved = fs.readdirSync(path.join(s.fx.memDir, "../sleep/archive"))[0];
+  fs.appendFileSync(path.join(s.fx.memDir, "../sleep/archive", moved), "An edit to the moved copy.\n");
   const r = s.ok(["recover"]);
   assert.match(read(index), /written since/); assert.match(read(hub), /A paragraph written since/);
   assert.match(read(hub), /\(theta\.md\)/, "the links are back as well");
   assert.match(read(path.join(s.fx.memDir, "new.md")), /since the crash/);
   assert.ok(fs.existsSync(path.join(s.fx.memDir, moved)), "the original is back");
-  assert.match(read(path.join(s.fx.memDir, "memory-archive", moved)), /An edit to the moved copy/, "the edited copy is kept");
-  assert.match(r.stdout, new RegExp(`memory-archive/${moved}`), "and named");
+  assert.match(read(path.join(s.fx.memDir, "../sleep/archive", moved)), /An edit to the moved copy/, "the edited copy is kept");
+  assert.match(r.stdout, new RegExp(`../sleep/archive/${moved}`), "and named");
 });
 
 test("a file made again where one is going back is kept, and the old text is saved beside sleep's records", () => {
   const s = setup(); halfway(s);
-  const moved = fs.readdirSync(path.join(s.fx.memDir, "memory-archive")).find((f) => !fs.existsSync(path.join(s.fx.memDir, f)));
+  const moved = fs.readdirSync(path.join(s.fx.memDir, "../sleep/archive")).find((f) => !fs.existsSync(path.join(s.fx.memDir, f)));
   assert.ok(moved);
   fs.writeFileSync(path.join(s.fx.memDir, moved), "A new memory under the old name.\n");
   const r = s.ok(["recover"]);
@@ -231,4 +234,12 @@ test("recover's commit leaves out what another session staged", () => {
   assert.match(s.git("log", "--format=%s", "-1"), /put back an interrupted archive/);
   assert.equal(s.git("log", "--format=%H", "--", "other.md"), "");
   assert.match(read(path.join(s.fx.memDir, "other.md")), /Another session's note/);
+});
+
+test("recover follows a journal into the archive and nowhere else outside the memory folder", () => {
+  const s = setup(); s.ok(["archive", "--apply"]);
+  const target = path.join(s.fx.pdir, "precious.md"); fs.writeFileSync(target, "not sleep's\n");
+  fs.writeFileSync(path.join(s.fx.state, "journal.jsonl"), [{ cmd: "archive", at: new Date().toISOString(), records: { "moves.json": read(path.join(s.fx.state, "moves.json")), "undo.json": read(path.join(s.fx.state, "undo.json")) } }, { path: "../precious.md", before: null, after: "not sleep's\n" }].map((x) => JSON.stringify(x) + "\n").join(""));
+  assert.match(s.ok(["recover"]).stdout, /Put back/);
+  assert.equal(read(target), "not sleep's\n");
 });

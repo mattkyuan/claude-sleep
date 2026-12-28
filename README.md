@@ -61,13 +61,13 @@ Every memory file is in one of three places, the three floors of the map:
 
 - **Keep:** memory Claude reads as usual.
 - **Consolidate:** unused feedback, still searchable, waiting to be merged into fewer, sharper memories.
-- **Archive:** retained, but not typically accessed. Unused project memories go here, and any file can be restored.
+- **Archive:** kept outside the memory folder, in `sleep/archive/` beside it, so a search of memory reads the live files and not a retired original. Unused project memories and merged originals go here, and any file can be put back.
 
 ## Safety
 
 - Everything runs on your machine. Nothing is sent anywhere except what you ask Claude to merge or tighten, through your own `claude` command on your Claude plan. No dependencies.
 - No memory file changes until you apply it. The one exception is a schedule you set to `--mode archive`, which applies moves by itself.
-- Before every change, sleep commits the memory folder as it is to its own git history. After it, sleep commits only the files it changed, and `sleep undo` takes back the whole step.
+- Before every change, sleep commits the memory folder as it is to its own git history. After it, sleep commits only the files it changed, and `sleep undo` takes back the whole step. The archive is outside that history, so sleep records what each step changed there; if you edited an archived file since, undo saves your version under `sleep/recovered/`.
 - If sleep is killed part way through a change, the next command that changes memory, or `sleep recover`, puts every file back first. Edits made since are kept; where one clashes, your version stays and the old text is saved under `sleep/recovered/`. This covers a killed process or an error, not a power cut.
 - Only one sleep command changes a memory folder at a time. Claude Code does not take that lock, so avoid applying while another session is writing memory.
 - Files are moved, never deleted, unless you set `--purge-after`. Feedback memories are never purged.
@@ -114,6 +114,7 @@ node sleep.mjs archive --apply --project ~/code/my-project
 |---|---|
 | `report` | Inventory, usage, checks, what could move, and moved files that were read again. Leaves memory unchanged; it updates sleep's own usage records. |
 | `archive` | Shows what would move. With `--apply`, moves it. |
+| `move-archive [--apply]` | For a folder an older sleep tidied: moves the files it archived in `memory/memory-archive/` out to `sleep/archive/`, links and all. Files other people or tools put there stay, and are listed. |
 | `restore <file>` | Puts a moved file back where it was, links and all. `--all` restores every moved file; to take back a merge, use `undo`. |
 | `keep <file> [--off]` | Never move this file, for work that is waiting its turn. If sleep already moved it, it goes back first, links and all. `--off` lets sleep decide again; with no file, lists what you keep. On the served page: **Always keep**, or **Put back and keep** under Take back. |
 | `undo [--list]` | Takes back sleep's last step (one Apply from the page is one step): reverts its commits and puts the moves list and any used-up draft back. `--list` shows the steps, newest first. |
@@ -143,7 +144,7 @@ node sleep.mjs archive --apply --project ~/code/my-project
 
 | Memory | Unused for the window | Where it goes |
 |---|---|---|
-| `project` | Yes, and nothing protected links to it | `memory/memory-archive/` |
+| `project` | Yes, and nothing protected links to it | `sleep/archive/`, beside the memory folder |
 | `feedback` | Yes | `memory/consolidate/`, to be merged. Once merged, the original goes to the archive. Never purged |
 | `user`, anything MEMORY.md links to | Never moves | |
 
@@ -179,7 +180,7 @@ Claude Code has its own memory consolidation, auto-dream. It runs in the backgro
 | Runs | When you run `/sleep`, or on a schedule you set | By itself, after 24 hours and a few sessions since its last pass |
 | Decides by | Which memory files the agent actually read, counted from session logs | Claude's reading of recent sessions |
 | Before a change | A report and a review page; asks each time, unless scheduled to archive | Writes directly |
-| Unused files | Moved to `memory-archive/`, still readable | Edited, merged or deleted in place |
+| Unused files | Moved to `sleep/archive/`, still readable | Edited, merged or deleted in place |
 | Merges | Drafted by Claude, shown beside their sources, applied only if you tick them | Made by Claude |
 | Undo | Every change is a git commit: `undo`, `restore <file>` | None found |
 | Cost | Counting and moving use no model; only merges do | A Claude run each pass |
@@ -197,7 +198,7 @@ Result so far, on one real memory folder of about 800 files, with Sonnet:
 - **No regression found.** On 12 tasks that each needed a fact sleep had merged into another file, Claude passed 25.0% of 120 answers before sleep and 25.8% after: +0.8 points, 95% interval -11.7 to +12.5. No merged fact was lost from the files.
 - **The limit:** Claude almost never opened the file holding the fact, in either arm (0 and 1 reads of 120), so retrieval of merged files was barely tested. The run detected no harm on these tasks, and could have missed a drop of up to about 12 points. It does not show that merged memories are easier to find.
 - **Finding was already easy.** Told to check its memory, Claude found the fact in 186 of 189 tries (63 questions) in the folder before sleep, so a tidy-up had almost nothing to improve ([pilot](docs/plans/2026-12-03-retrieval-eval.md)).
-- **After sleep, Claude often read the old original instead of the merged memory.** Same questions, before and after (378 calls): Claude answered right in 92% and 97% of tries on merged facts, but found the fact in a live file in 92% and 81%. In 23 of 141 tries it used the archived original, because a search covers the archive too. So a fix made only to a merged memory can be missed. With the archive taken out of the folder, Claude found 95% from the merged memories, no large drop from before sleep (+2.8 points, 95% interval -2.8 to +9.9) ([result](docs/plans/2026-12-03-retrieval-eval.md)).
+- **After sleep, Claude often read the old original instead of the merged memory.** Same questions, before and after (378 calls): Claude answered right in 92% and 97% of tries on merged facts, but found the fact in a live file in 92% and 81%. In 23 of 141 tries it used the archived original, because a search covers the archive too. So a fix made only to a merged memory can be missed. With the archive taken out of the folder, Claude found 95% from the merged memories, no large drop from before sleep (+2.8 points, 95% interval -2.8 to +9.9) ([result](docs/plans/2026-12-03-retrieval-eval.md)). That is why the archive now sits outside the memory folder.
 
 On the author's live folder, December 2026 (836 files, 106 days of logs):
 

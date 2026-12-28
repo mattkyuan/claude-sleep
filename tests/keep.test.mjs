@@ -25,7 +25,7 @@ test("a kept file leaves both plans until it is let go", () => {
   assert.ok(!planned().includes("eps.md") && !planned().includes("zeta.md"));
   assert.deepEqual(JSON.parse(ok(["keep", "--json"]).stdout), ["eps.md", "zeta.md"]);
   ok(["archive", "--apply"]);
-  assert.ok(exists("eps.md") && exists("zeta.md") && exists("memory-archive/beta.md"), "the rest still moves");
+  assert.ok(exists("eps.md") && exists("zeta.md") && exists("../sleep/archive/beta.md"), "the rest still moves");
   ok(["keep", "eps.md", "--off"]);
   assert.ok(planned().includes("eps.md") && !planned().includes("zeta.md"));
 });
@@ -34,13 +34,13 @@ test("keeping a moved file puts it back with its links, as a step undo can take 
   const { ok, planned, exists, read } = setup();
   const hub = read("hub_ops.md");
   ok(["archive", "--apply"]);
-  assert.ok(exists("memory-archive/beta.md") && read("hub_ops.md") !== hub);
+  assert.ok(exists("../sleep/archive/beta.md") && read("hub_ops.md") !== hub);
   ok(["keep", "beta.md"]);
-  assert.ok(exists("beta.md") && !exists("memory-archive/beta.md"));
+  assert.ok(exists("beta.md") && !exists("../sleep/archive/beta.md"));
   assert.equal(read("hub_ops.md"), hub);
   assert.ok(!planned().includes("beta.md"));
   ok(["undo"]);
-  assert.ok(exists("memory-archive/beta.md") && !exists("beta.md"));
+  assert.ok(exists("../sleep/archive/beta.md") && !exists("beta.md"));
 });
 
 test("a memory with an open: line never moves until the line goes or says no", () => {
@@ -57,7 +57,7 @@ test("a memory with an open: line never moves until the line goes or says no", (
 
 test("keep refuses names that are not a memory, and letting go of one never kept", () => {
   const { fx, run } = setup();
-  for (const bad of ["nope.md", "MEMORY.md", "../outside.md", "memory-archive/x.md"]) assert.equal(run(["keep", bad]).status, 1, bad);
+  for (const bad of ["nope.md", "MEMORY.md", "../outside.md", "../sleep/archive/x.md"]) assert.equal(run(["keep", bad]).status, 1, bad);
   assert.equal(run(["keep", "eps.md", "--off"]).status, 1);
   assert.ok(!fs.existsSync(path.join(fx.state, "keep.json")), "nothing recorded");
 });

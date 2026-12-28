@@ -27,10 +27,10 @@ test("archive --apply --only moves just the named planned files and ignores name
   fs.mkdirSync(fx.state, { recursive: true });
   fs.writeFileSync(only, JSON.stringify(["beta.md", "MEMORY.md", "delta.md", "../outside.md"]));
   ok(["archive", "--apply", "--only", only]);
-  assert.ok(exists("memory-archive/beta.md") && !exists("beta.md"), "beta moved");
+  assert.ok(exists("../sleep/archive/beta.md") && !exists("beta.md"), "beta moved");
   assert.ok(exists("eps.md") && exists("gamma.md"), "planned but not picked: stays");
   assert.ok(exists("MEMORY.md") && exists("delta.md"), "named but not planned: stays");
-  assert.ok(fs.readFileSync(path.join(fx.memDir, "hub_ops.md"), "utf8").includes("[Beta](memory-archive/beta.md)"));
+  assert.ok(fs.readFileSync(path.join(fx.memDir, "hub_ops.md"), "utf8").includes("[Beta](../sleep/archive/beta.md)"));
 });
 
 test("the served page needs the key, then a cookie, and runs only its own nonce-tagged script", async (t) => {
@@ -71,7 +71,7 @@ test("apply moves only the picked files the plan holds", async (t) => {
   const r = await act("/apply", { moves: ["beta.md", "MEMORY.md", "delta.md"] });
   assert.equal(r.status, 200, r.body);
   assert.match(JSON.parse(r.body).message, /^Moved 1 file/);
-  assert.ok(exists("memory-archive/beta.md") && exists("eps.md") && exists("MEMORY.md") && exists("delta.md"));
+  assert.ok(exists("../sleep/archive/beta.md") && exists("eps.md") && exists("MEMORY.md") && exists("delta.md"));
 });
 
 test("notes for Claude are saved and reach the skill; merge takes its sources from the draft file, not the request", async (t) => {
@@ -92,7 +92,7 @@ test("notes for Claude are saved and reach the skill; merge takes its sources fr
   // The request names extra sources; the server ignores them and uses the draft's sleep_sources line.
   const r = await act("/merge", { draft: "browser_tests.md", sources: ["zeta.md"] });
   assert.equal(r.status, 200, r.body);
-  assert.ok(exists("browser_tests.md") && exists("memory-archive/theta.md") && exists("memory-archive/iota.md"));
+  assert.ok(exists("browser_tests.md") && exists("../sleep/archive/theta.md") && exists("../sleep/archive/iota.md"));
   assert.ok(exists("consolidate/zeta.md"), "zeta untouched");
   assert.equal(JSON.parse(ok(["queue", "--json"]).stdout).notes["browser_tests.md"], undefined, "a merge clears its note");
 });
@@ -174,7 +174,7 @@ test("the served page picks a project by key, renders it, and its actions act on
   // Apply with the other project's key moves its file, records it in its own state, and leaves the first alone.
   const r = await act("/apply", { project: b.key, moves: ["omega.md", "beta.md"] });
   assert.equal(r.status, 200, r.body);
-  assert.ok(fs.existsSync(path.join(b.memDir, "memory-archive", "omega.md")), "omega moved");
+  assert.ok(fs.existsSync(path.join(b.memDir, "../sleep/archive", "omega.md")), "omega moved");
   assert.ok(exists("beta.md"), "the first project is untouched");
   assert.ok(fs.existsSync(path.join(b.pdir, "sleep", "moves.json")), "the other project keeps its own state");
   const firstMoves = path.join(fx.state, "moves.json");

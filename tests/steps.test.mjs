@@ -91,7 +91,7 @@ test("a real Apply with chosen ticks leaves every memory where the Applied step 
   const r = await s.act("/apply-all", ticks);
   assert.equal(r.status, 200, r.body);
   for (let i = 0; i < 200; i++) { const j = JSON.parse((await s.act("/job", {})).body).job; if (j && j.state !== "running") break; await new Promise((ok) => setTimeout(ok, 100)); }
-  const where = (name) => fs.existsSync(path.join(fx.memDir, name)) ? "memory" : fs.existsSync(path.join(fx.memDir, "consolidate", name)) ? "queue" : fs.existsSync(path.join(fx.memDir, "memory-archive", name)) ? "archive" : null;
+  const where = (name) => fs.existsSync(path.join(fx.memDir, name)) ? "memory" : fs.existsSync(path.join(fx.memDir, "consolidate", name)) ? "queue" : fs.existsSync(path.join(fx.memDir, "../sleep/archive", name)) ? "archive" : null;
   for (const n of g.nodes) if (n.id !== "MEMORY.md") assert.equal(where(n.id), n.after, `${n.id}: Applied says ${n.after}`);
   assert.equal(g.nodes.find((n) => n.id === "theta.md").after, "archive", "the case under test: an unticked source merged");
   assert.equal(g.nodes.find((n) => n.id === "alpha_more.md").after, null, "and a draft Apply skips");

@@ -62,7 +62,7 @@ Pick the flow from the arguments. With none, run **report**, then offer archive 
 3. If usage history is shorter than the window, say nothing will move until it covers the window, and when that will be.
 4. For each failing check, give a one-line fix as a suggestion. The reasoning behind each check is in `${CLAUDE_PLUGIN_ROOT}/docs/best-practices.md`; read it only if the user asks why.
 5. If the report has "Read again after sleep moved them", name those files. Where it gives a restore command, offer to put the file back with `restore <file>`, one at a time, after the user agrees. For a merged one, offer to compare it with the merged memory.
-6. Offer only what can run now. Merging works on files already in Consolidate (`consolidate/`); if it is empty, `archive --apply` has to run first, so offer archive, not consolidate.
+6. If the report says archived files are still inside the memory folder, run `move-archive` (a dry run), say how many would move and what would stay, and offer `move-archive --apply`. Offer only what can run now. Merging works on files already in Consolidate (`consolidate/`); if it is empty, `archive --apply` has to run first, so offer archive, not consolidate.
 
 ## archive
 

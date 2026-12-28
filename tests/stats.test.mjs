@@ -34,7 +34,7 @@ test("stats counts restores and archived files read again as sleep's mistakes", 
   ok(["archive", "--apply", "--json"]);
   ok(["restore", "eps.md"]);
   // A later session reads gamma from the archive: a sign it should not have moved.
-  fx.session([{ tool: "Bash", input: { command: "cat memory-archive/gamma.md" }, result: GAMMA }], { ageDays: 0 });
+  fx.session([{ tool: "Bash", input: { command: "cat ../sleep/archive/gamma.md" }, result: GAMMA }], { ageDays: 0 });
   const s = JSON.parse(ok(["stats", "--json"]).stdout);
   assert.equal(s.archived, 3);
   assert.equal(s.restored, 1);
@@ -70,9 +70,9 @@ test("a merged file read again is to be compared with the merged memory, not res
   ok(["archive", "--apply", "--json"]);
   fs.writeFileSync(path.join(fx.memDir, "zeta_rules.md"), "---\nname: zeta_rules\ndescription: merged\nmetadata:\n  type: feedback\n---\n\nMerged.\n");
   ok(["merged", "--into", "zeta_rules.md", "zeta.md"]);
-  fx.session([{ tool: "Bash", input: { command: "cat memory-archive/zeta.md" }, result: ZETA }], { ageDays: 0 });
+  fx.session([{ tool: "Bash", input: { command: "cat ../sleep/archive/zeta.md" }, result: ZETA }], { ageDays: 0 });
   const md = fs.readFileSync(/Report: (\S+)/.exec(ok(["report"]).stdout)[1], "utf8");
-  assert.match(md, /`memory-archive\/zeta\.md`[^\n]*compare with `zeta_rules\.md`/);
+  assert.match(md, /`\.\.\/sleep\/archive\/zeta\.md`[^\n]*compare with `zeta_rules\.md`/);
   assert.ok(!md.includes("sleep restore zeta.md"));
 });
 
@@ -92,4 +92,12 @@ test("stats with no history says so instead of failing", () => {
   const r = fx.run(["stats", "--project", fx.project, "--state", fx.state, "--json"]);
   assert.equal(r.status, 0, r.stderr);
   assert.equal(JSON.parse(r.stdout).runs, 1);
+});
+
+// A grep that pulls one word out is recognized by the file it names, so the archive's own path has to be known.
+test("a short read of an archived file, by its full path, counts as read again", () => {
+  const { fx, ok } = setup();
+  ok(["archive", "--apply", "--json"]);
+  fx.session([{ tool: "Bash", input: { command: `grep -o retry ${path.join(fx.pdir, "sleep", "archive", "gamma.md")}` }, result: "retry" }], { ageDays: 0 });
+  assert.deepEqual(JSON.parse(ok(["stats", "--json"]).stdout).readAgain.map((r) => r.name), ["gamma.md"]);
 });

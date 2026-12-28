@@ -59,8 +59,8 @@ test("Apply moves the picked files, then merges each picked draft, in one job", 
   assert.equal(r.status, 200, r.body);
   const job = await finish(act);
   assert.equal(job.state, "done", job.message);
-  assert.ok(exists("memory-archive/beta.md"), "picked move done");
-  assert.ok(exists("merged_rules.md") && exists("memory-archive/theta.md") && exists("memory-archive/iota.md"), "merged, sources archived");
+  assert.ok(exists("../sleep/archive/beta.md"), "picked move done");
+  assert.ok(exists("merged_rules.md") && exists("../sleep/archive/theta.md") && exists("../sleep/archive/iota.md"), "merged, sources archived");
   assert.ok(exists("zeta.md"), "a move nobody picked stays");
   assert.match(fs.readFileSync(path.join(fx.memDir, "hub_tests.md"), "utf8"), /\(merged_rules\.md\)/);
   assert.deepEqual(job.results.map((x) => [x.draft, x.ok]), [["merged_rules.md", true]]);
@@ -72,7 +72,7 @@ test("Apply moves the picked files, then merges each picked draft, in one job", 
   assert.match(html, /data-undo data-undo-label="one Apply of 2 commits, the newest merged 2 into merged_rules\.md"/);
   const u = await act("/undo", {});
   assert.equal(u.status, 200, u.body);
-  assert.ok(exists("beta.md") && exists("theta.md") && !exists("consolidate") && !exists("memory-archive") && !exists("merged_rules.md"), "folder as before the Apply");
+  assert.ok(exists("beta.md") && exists("theta.md") && !exists("consolidate") && !exists("../sleep/archive") && !exists("merged_rules.md"), "folder as before the Apply");
   assert.ok(fs.existsSync(path.join(fx.state, "drafts", "merged_rules.md")), "the draft is back to apply again");
   const moves = JSON.parse(fs.readFileSync(path.join(fx.state, "moves.json"), "utf8"));
   assert.deepEqual(moves, []);
@@ -133,7 +133,7 @@ test("a draft whose source changed after Claude read it is skipped with the reas
   fx.write("theta.md", mem("theta", "feedback", "Slow suite", THETA + " Also on Fridays."));
   await act("/apply-all", { moves: ["beta.md"], drafts: ["merged_rules.md"] });
   const job = await finish(act);
-  assert.ok(exists("memory-archive/beta.md"), "the move still applied");
+  assert.ok(exists("../sleep/archive/beta.md"), "the move still applied");
   assert.ok(!exists("merged_rules.md"), "the stale draft did not merge");
   assert.equal(job.results[0].ok, false);
   assert.match(job.results[0].reason, /theta\.md changed/);

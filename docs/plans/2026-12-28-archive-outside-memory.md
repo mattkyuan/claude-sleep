@@ -1,6 +1,6 @@
 # Plan: keep the archive outside the memory folder (2026-12-28)
 
-Status: proposed, not built.
+Status: built 2026-12-28 and tested; see Built, at the end, for what differs from the plan. Not yet run on a real folder.
 
 ## Why
 
@@ -69,3 +69,19 @@ Each is one commit with tests, and every guard is mutation-checked.
 - A search of the whole project folder above memory still reaches the archive. A few eval calls searched that wide.
 - A backup of only the memory folder no longer includes the archived copies, though its git history has their text.
 - The eval used the Grep tool; recent live sessions use Bash. Both search the folder they are given.
+
+## Built
+
+- Records hold the path itself, `../sleep/archive/x.md`, instead of an `archive:` name. Every path sleep works out from the memory folder then needs no change, and the path check allows that one folder by name.
+- The archive is always beside the memory folder, even when `--state` puts sleep's records elsewhere.
+- Undo does not work from git alone for the archive. Each step records what it changed there, with the old text where it replaced or deleted one, so a purge can be undone too.
+- `move-archive` gives a taken name a dated one, as every other move does, instead of stopping.
+- MEMORY.md's line is removed when nothing waits in `consolidate/`.
+
+## Rehearsal (2026-12-28)
+
+On a scratch copy of the author's folder, 1,057 files:
+
+- `move-archive --apply` moved 175 files and left the 31 items others had put there. `undo` gave back every file, with its text and edit date.
+- On a copy set back to just after the last merge, undoing the move and then all 74 merges gave the same folder as undoing them with 0.1.6 and no move.
+- On the folder as it is today, undoing those merges is refused, because a merged memory was edited since. 0.1.6 refuses the same way.

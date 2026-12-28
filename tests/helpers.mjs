@@ -99,3 +99,19 @@ export async function serve(t, flags, fx, env = {}) {
   return { url, token, req, act };
 }
 
+
+// Turns a folder sleep just archived into what an older sleep left: the archive inside memory, with links, records
+// and MEMORY.md's line to match, and nothing to undo.
+export const OLD_LINE = "- Search order: retired memories are in memory-archive/ and lessons waiting to be merged are in consolidate/. Look there only after the main files turn up nothing. (added by sleep)";
+export function asOldLayout(fx) {
+  const arc = path.join(fx.memDir, "../sleep/archive"), old = path.join(fx.memDir, "memory-archive");
+  fs.mkdirSync(old);
+  const put = (from, to, g) => { const st = fs.statSync(from); fs.writeFileSync(to, g(fs.readFileSync(from, "utf8"))); fs.utimesSync(to, st.atime, st.mtime); };
+  for (const n of fs.readdirSync(arc)) put(path.join(arc, n), path.join(old, n), (t) => t.replaceAll("../../memory/", "../"));
+  fs.rmSync(arc, { recursive: true });
+  const inside = (t) => t.replaceAll("../sleep/archive/", "memory-archive/").replace(/^- Search order:.*$/m, OLD_LINE);
+  for (const n of fs.readdirSync(fx.memDir).filter((x) => x.endsWith(".md"))) { const f = path.join(fx.memDir, n); put(f, f, inside); }
+  const moves = path.join(fx.state, "moves.json"); put(moves, moves, inside);
+  fs.rmSync(path.join(fx.state, "undo.json"));
+  return { arc, old };
+}

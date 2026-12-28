@@ -7,9 +7,9 @@ import { readMemory, INDEX } from "./lib/memory.mjs";
 import { usage, loadLedger, saveLedger } from "./lib/usage.mjs";
 import { DEFAULTS, checks, candidates } from "./lib/checks.mjs";
 import { writeReport } from "./lib/report.mjs";
-import { loadMoves, saveMoves, writeAtomic, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, withSlugs, linkEdits, hasHint, HINT } from "./lib/archive.mjs";
+import { loadMoves, saveMoves, writeAtomic, activeArchived, planMoves, applyMoves, heldLinks, safeRel, setHint, pruneEmpty, redirectSlugs, withSlugs, linkEdits, hintLine, ARCHIVE, OLD_ARCHIVE } from "./lib/archive.mjs";
 import { ensureRepo, commitAll } from "./lib/git.mjs";
-import { loadSteps, saveSteps, snapshot, movesDiff, rewindMoves, nextGroup, inHistory, pathsOf, revertAll, datesOf, movedBy, putDatesBack } from "./lib/undo.mjs";
+import { loadSteps, saveSteps, snapshot, movesDiff, rewindMoves, nextGroup, inHistory, pathsOf, revertAll, datesOf, movedBy, putDatesBack, revertOutside } from "./lib/undo.mjs";
 import { lock, openJournal, recover, interrupted } from "./lib/journal.mjs";
 import { record, summarize, readAgain } from "./lib/stats.mjs";
 import { parseSchedule, describe, command, plist, cronLine, install, remove, labelFor, pluginInstall, launcherSource } from "./lib/schedule.mjs";
@@ -32,6 +32,7 @@ const HELP = `sleep: memory upkeep for Claude Code
 Usage:
   sleep report [options]          inventory, usage, checks and what could move; changes nothing
   sleep archive [options]         show what would move; with --apply, move it
+  sleep move-archive [--apply]  move files an older sleep archived inside the memory folder out of it
   sleep restore <file> [options]  put a moved file back where it was, links and all (--all: every moved file)
   sleep keep [<file>] [--off]     never move this file, and put it back first if sleep moved it; --off lets sleep
                                   decide again; with no file, lists what you keep
@@ -57,7 +58,7 @@ Options:
   --project DIR      the project whose memory to read (default: the current folder)
   --key KEY          the same, by the folder name under ~/.claude/projects (as sleep projects shows it)
   --days N           a file must go unused this many days before it moves (default ${DEFAULTS.days})
-  --apply            archive: actually move files (and purge, if a purge window is set)
+  --apply            archive, move-archive: actually move files (archive also purges, if a purge window is set)
   --port N           review --serve: the port (default 8767; a free one if taken)
   --purge-after N    archive: delete files archived over N days ago and unused since (default: never)
   --only FILE        archive: move only the planned files named in FILE (a JSON list); no purge
@@ -66,8 +67,8 @@ Options:
   --json             print the result as json instead of writing a report
   --help             show this
 
-Moves: unused project memories go to memory/memory-archive/, unused feedback memories to memory/consolidate/
-to be merged. Links to them are rewritten, never deleted. Before changing anything, sleep commits the memory
+Moves: unused project memories go to sleep/archive/, beside the memory folder, where a search of memory does not
+find them. Unused feedback memories go to memory/consolidate/ to be merged, and then to the archive. Links to them are rewritten, never deleted. Before changing anything, sleep commits the memory
 folder to its own git history, and commits again after.
 `;
 
@@ -180,7 +181,8 @@ async function context(flags) {
   const ledgerFile = path.join(state, "ledger.json");
   const ledger = loadLedger(ledgerFile);
   const progress = (msg) => { if (process.stderr.isTTY) process.stderr.write(`\r${msg}   `); };
-  const u = await usage({ mem, claudeDir, projectKey: key, memDirs, ledger, progress });
+  // Reads of the archive count too: a file read again there may have been moved by mistake.
+  const u = await usage({ mem, claudeDir, projectKey: key, memDirs: [...memDirs, ...memDirs.map((d) => path.join(d, ARCHIVE))], ledger, progress });
   if (process.stderr.isTTY) process.stderr.write("\r" + " ".repeat(60) + "\r");
   saveLedger(ledgerFile, ledger);
 
@@ -214,7 +216,7 @@ function buildReport(ctx, mode) {
       usage: { status: use.status(f), sessions: use.of(f).sessions, lastUsed: day(use.of(f).last) },
     })),
     checks: checks(live, use, { ...opt, indexSince: indexSince(ctx.state) }),
-    candidates: cand.list, consolidate: cand.consolidate, candidatesNote: cand.note, readAgain: readAgain(ctx, ["archive", "merged", "consolidate"]),
+    candidates: cand.list, consolidate: cand.consolidate, candidatesNote: cand.note, readAgain: readAgain(ctx, ["archive", "merged", "consolidate"]), oldArchive: oldArchive(ctx).mine.length,
   };
 }
 
@@ -231,7 +233,7 @@ async function report(flags) {
   const r = buildReport(ctx, "report");
   record(ctx, "report");
   const failed = r.checks.filter((c) => c.status === "fail" || c.status === "warn").length;
-  finish(r, ctx, flags, `${r.files.length} memory files; ${ctx.u.summary.coverageDays} days of usage on record; ${failed} check(s) need attention; ${r.candidates.length} archive candidate(s); ${r.consolidate.length} queued for consolidation.${r.readAgain.length ? ` ${r.readAgain.length} moved file(s) read again: see the report.` : ""}`);
+  finish(r, ctx, flags, `${r.files.length} memory files; ${ctx.u.summary.coverageDays} days of usage on record; ${failed} check(s) need attention; ${r.candidates.length} archive candidate(s); ${r.consolidate.length} queued for consolidation.${r.readAgain.length ? ` ${r.readAgain.length} moved file(s) read again: see the report.` : ""}${r.oldArchive ? ` ${r.oldArchive} archived file(s) are still inside the memory folder, where Claude reads them: see sleep move-archive.` : ""}`);
 }
 
 // Files archived over N days ago that nothing has read since they were archived.
@@ -280,12 +282,12 @@ async function archive(flags, tx) {
     const at = new Date().toISOString();
     for (const m of planned) ctx.moves.push({ ...m, at, status: "active", ...(held.has(m.to) ? { held: held.get(m.to) } : {}) });
     for (const m of purge) { tx.remove(path.join(ctx.memDir, m.to)); m.status = "purged"; m.purgedAt = at; }
-    setHint(ctx.memDir, ctx.moves.some((m) => m.status === "active"), tx);
+    setHint(ctx.memDir, ctx.moves, tx);
     saveMoves(ctx.movesFile, ctx.moves);
     const archived = planned.filter((m) => m.kind === "archive").length, queued = planned.length - archived;
     const label = `archived ${archived}, queued ${queued} for consolidation${purge.length ? `, purged ${purge.length}` : ""}`;
     r.commits.after = tx.commit(`sleep: ${label}`);
-    addStep(ctx, flags, { commit: r.commits.after, label, movesBefore });
+    addStep(ctx, flags, tx, { commit: r.commits.after, label, movesBefore });
     tx.done();
   } else if (flags.apply) {
     // Nothing to move, but a snapshot still records edits made since the last run.
@@ -316,16 +318,57 @@ async function restore(flags, args, tx) {
   applyMoves(ctx.memDir, picked.map((m) => ({ from: m.to, to: m.from })), [], { fresh: true, keep, tx });
   const at = new Date().toISOString();
   for (const m of picked) { m.status = "restored"; m.restoredAt = at; }
-  setHint(ctx.memDir, ctx.moves.some((x) => x.status === "active"), tx);
+  setHint(ctx.memDir, ctx.moves, tx);
   pruneEmpty(ctx.memDir);
   saveMoves(ctx.movesFile, ctx.moves);
   const label = picked.length === 1 ? `restored ${picked[0].from}` : `restored ${picked.length} files`;
   const hash = tx.commit(`sleep: ${label}`);
-  addStep(ctx, flags, { commit: hash, label, movesBefore });
+  addStep(ctx, flags, tx, { commit: hash, label, movesBefore });
   tx.done();
   record(ctx, "restore", { restored: picked.map((m) => m.name) });
   if (flags.json) process.stdout.write(JSON.stringify({ restored: picked, commit: hash }, null, 2) + "\n");
   else console.log(picked.length === 1 ? `Restored ${picked[0].to} to ${picked[0].from}.` : `Restored ${picked.length} files.`);
+}
+
+// The archive used to be inside the memory folder. What sleep put there, and what others did, which sleep leaves alone.
+function oldArchive({ memDir, moves }) {
+  const mine = moves.filter((m) => m.status === "active" && m.to.startsWith(`${OLD_ARCHIVE}/`) && fs.existsSync(path.join(memDir, m.to)));
+  const known = new Set(mine.map((m) => path.basename(m.to)));
+  let there = []; try { there = fs.readdirSync(path.join(memDir, OLD_ARCHIVE)).filter((x) => x !== ".DS_Store"); } catch {}
+  return { mine, others: there.filter((x) => !known.has(x)).sort() };
+}
+
+// Moves them out, links and all, in one step undo can take back.
+async function moveArchive(flags, tx) {
+  const ctx = await context(flags);
+  const { mine, others } = oldArchive(ctx);
+  const targets = planMoves(ctx.memDir, mine.map((m) => ({ name: path.basename(m.to), rel: m.to })), []);
+  let hash = null;
+  if (flags.apply && mine.length) {
+    const movesBefore = snapshot(ctx.moves), now = new Map(targets.map((t) => [t.from, t.to]));
+    ensureRepo(ctx.memDir);
+    commitAll(ctx.memDir, "sleep: snapshot before moving the archive");
+    tx.start();
+    const held = heldLinks(ctx.memDir, targets);
+    applyMoves(ctx.memDir, targets, [], { tx });
+    for (const m of mine) m.to = now.get(m.to);
+    // `held` names files by where they sit, some of which just moved.
+    for (const m of ctx.moves) {
+      const h = [...new Set([...(Array.isArray(m.held) ? m.held : []).map((x) => now.get(x) ?? x), ...(m.status === "active" ? held.get(m.to) ?? [] : [])])].sort();
+      if (h.length) m.held = h;
+    }
+    setHint(ctx.memDir, ctx.moves, tx);
+    pruneEmpty(ctx.memDir);
+    saveMoves(ctx.movesFile, ctx.moves);
+    const label = `moved ${mine.length} archived file${mine.length === 1 ? "" : "s"} out of the memory folder`;
+    hash = tx.commit(`sleep: ${label}`);
+    addStep(ctx, flags, tx, { commit: hash, label, movesBefore, moved: targets.map(({ from, to }) => ({ from, to })) });
+    tx.done();
+    record(ctx, "move-archive", { movedArchive: mine.length });
+  }
+  if (flags.json) { process.stdout.write(JSON.stringify({ applied: !!hash, moves: targets.map(({ from, to }) => ({ from, to })), others, commit: hash }, null, 2) + "\n"); return; }
+  console.log(!mine.length ? "Nothing sleep archived is inside the memory folder." : `${hash ? "Moved" : "Would move"} ${mine.length} archived file(s) from ${OLD_ARCHIVE}/ to ${path.join(ctx.memDir, ARCHIVE)}.${hash ? ` Commit ${hash}. Undo with: sleep undo` : " Run with --apply to do it."}`);
+  if (others.length) console.log(`${others.length} item(s) in ${OLD_ARCHIVE}/ were not put there by sleep and stay, where a search of memory still reads them:\n${others.map((x) => `  ${x}`).join("\n")}`);
 }
 
 // keep.json: files the user chose to keep, by name, with when. Sleep never plans a move for one.
@@ -440,13 +483,13 @@ async function merged(flags, sources, tx) {
     m.status = "merged"; m.mergedAt = at;
     ctx.moves.push({ kind: "merged", name: m.name, from: m.to, to: targets[i].to, into, at, status: "active", ...(held.has(targets[i].to) ? { held: held.get(targets[i].to) } : {}) });
   }
-  setHint(ctx.memDir, true, tx);
+  setHint(ctx.memDir, ctx.moves, tx);
   pruneEmpty(ctx.memDir);
   saveMoves(ctx.movesFile, ctx.moves);
   if (meta[into]) { delete meta[into]; saveMeta(ctx.state, meta); }
   const label = `merged ${picked.length} into ${into}`;
   const hash = tx.commit(`sleep: ${label}`);
-  addStep(ctx, flags, { commit: hash, label, movesBefore, draft: usedDraft });
+  addStep(ctx, flags, tx, { commit: hash, label, movesBefore, draft: usedDraft });
   tx.done();
   record(ctx, "merged", { merged: { into, sources: picked.map((m) => m.name) } });
   if (flags.json) process.stdout.write(JSON.stringify({ into, sources: targets, commit: hash }, null, 2) + "\n");
@@ -566,6 +609,12 @@ function planBatches(ctx, want = null) {
   return batches;
 }
 
+// Sleep's line in MEMORY.md once the planned moves land, and whether that changes the file.
+function hintAfter(ctx, planned) {
+  const line = hintLine([...ctx.moves, ...planned.map((m) => ({ ...m, status: "active" }))]);
+  return { line, add: planned.length > 0 && !!line && !ctx.mem.index.text.split("\n").includes(line) };
+}
+
 // What archive would do now, plus any merge drafts, for the review page. Reads only.
 function reviewData(ctx, planned, purge) {
   const body = (rel) => ctx.mem.files.find((f) => f.rel === rel)?.body;
@@ -575,7 +624,7 @@ function reviewData(ctx, planned, purge) {
     moves: planned.map((m) => ({ ...info.get(m.name), ...m, body: body(m.from) })),
     purged: purge.map((m) => m.to),
     edits: planned.length ? linkEdits(ctx.memDir, planned) : [],
-    hint: { add: planned.length > 0 && !hasHint(ctx.memDir), present: hasHint(ctx.memDir), line: HINT },
+    hint: hintAfter(ctx, planned),
     drafts: readDrafts(ctx),
     kept: ctx.live.files.filter((f) => f.area === "main" && ctx.opt.kept.has(f.name)).map((f) => ({ name: f.name, description: f.description, body: f.body })),
     moved: movedFiles(ctx.memDir, ctx.moves).map((m) => ({ ...m, description: ctx.mem.files.find((f) => f.rel === m.to)?.description, body: body(m.to) })),
@@ -1075,7 +1124,7 @@ async function indexApply(flags, tx) {
   for (const [hub, text] of next.hubTexts) tx.write(path.join(ctx.memDir, hub), text, folder.textOf(hub));
   const label = `tightened MEMORY.md (${ok.length} change${ok.length === 1 ? "" : "s"})`;
   const hash = tx.commit(`sleep: ${label}`);
-  addStep(ctx, flags, { commit: hash, label, movesBefore: snapshot(ctx.moves) });
+  addStep(ctx, flags, tx, { commit: hash, label, movesBefore: snapshot(ctx.moves) });
   tx.done();
   record(ctx, "index", { index: { changes: ok.length } });
   const p = loadProposal(ctx.state);
@@ -1083,11 +1132,12 @@ async function indexApply(flags, tx) {
   console.log(`Changed ${ok.length} line(s) in MEMORY.md. Undo with: sleep undo`);
 }
 
-// One entry in undo.json per commit a step makes. --run groups the commits of one Apply from the page.
-function addStep(ctx, flags, { commit, label, movesBefore, draft = null }) {
-  if (!commit) return;
+// One entry in undo.json per step, with its commit (null when it changed only the archive) and what it changed there. --run groups the commits of one Apply from the page.
+function addStep(ctx, flags, tx, { commit, label, movesBefore, draft = null, moved = null }) {
+  const out = tx.outside();
+  if (!commit && !out.length) return;
   const steps = loadSteps(ctx.state);
-  steps.push({ commit, label, run: String(flags.run || `${Date.now()}-${process.pid}`), at: new Date().toISOString(), moves: movesDiff(movesBefore, ctx.moves), ...(draft ? { draft } : {}) });
+  steps.push({ commit, label, run: String(flags.run || `${Date.now()}-${process.pid}`), at: new Date().toISOString(), moves: movesDiff(movesBefore, ctx.moves), ...(draft ? { draft } : {}), ...(moved ? { moved } : {}), ...(out.length ? { outside: out } : {}) });
   saveSteps(ctx.state, steps);
 }
 
@@ -1146,19 +1196,21 @@ function undo(flags, tx) {
   }
   const group = nextGroup(steps);
   if (!group.length) throw new Error("Nothing sleep did is left to undo.");
-  for (const s of group) if (!inHistory(memDir, s.commit)) throw new Error(`Nothing was undone: ${s.commit} (${s.label}) is no longer in the memory folder's history.`);
+  for (const s of group) if (s.commit && !inHistory(memDir, s.commit)) throw new Error(`Nothing was undone: ${s.commit} (${s.label}) is no longer in the memory folder's history.`);
   ensureRepo(memDir);
   commitAll(memDir, "sleep: snapshot before undoing");
   // git writes reverted files afresh, which would make each one look new and keep it from moving for weeks.
   const dates = datesOf(memDir);
   const movesFile = path.join(state, "moves.json");
   let moves = loadMoves(movesFile);
-  const commits = group.map((s) => s.commit), touched = pathsOf(memDir, commits);
+  const commits = group.map((s) => s.commit).filter(Boolean), touched = pathsOf(memDir, commits);
   tx.start();
   tx.expectGit(touched);
-  revertAll(memDir, commits);
+  if (commits.length) revertAll(memDir, commits);
   tx.sawGit(touched);
-  putDatesBack(memDir, dates, movedBy(moves.slice(group.at(-1).moves.len)));
+  putDatesBack(memDir, dates, movedBy([...moves.slice(group.at(-1).moves.len), ...group.flatMap((s) => (Array.isArray(s.moved) ? s.moved : []))]));
+  const saved = path.join(state, "recovered", new Date().toISOString().replace(/[^0-9TZ]/g, "-"));
+  const edited = group.flatMap((s) => revertOutside(memDir, Array.isArray(s.outside) ? s.outside : [], tx, saved));
   for (const s of group) moves = rewindMoves(moves, s.moves);
   saveMoves(movesFile, moves);
   for (const s of group) if (s.draft && DRAFT_NAME.test(s.draft.name)) { if (!fs.existsSync(path.join(state, "drafts", s.draft.name))) tx.newDraft(s.draft.name); putDraft(state, s.draft); }
@@ -1171,8 +1223,8 @@ function undo(flags, tx) {
   for (const s of group) Object.assign(s, { undone: at, undoneBy: hash });
   saveSteps(state, steps);
   tx.done();
-  if (flags.json) process.stdout.write(JSON.stringify({ undid: group.map((s) => s.label), commit: hash }, null, 2) + "\n");
-  else console.log(`Undid: ${label}. Commit ${hash}.`);
+  if (flags.json) process.stdout.write(JSON.stringify({ undid: group.map((s) => s.label), commit: hash, ...(edited.length ? { edited, saved } : {}) }, null, 2) + "\n");
+  else console.log(`Undid: ${label}.${hash ? ` Commit ${hash}.` : ""}${edited.map((p) => `\n  ${path.basename(p)} was edited in the archive since: that text is in ${saved}`).join("")}`);
 }
 
 async function main() {
@@ -1181,6 +1233,7 @@ async function main() {
   if (!["restore", "merged", "keep"].includes(cmd) && args.length) throw new Error(`Unexpected argument: ${args[0]}`);
   if (cmd === "report") return report(flags);
   if (cmd === "archive") return flags.apply ? change(flags, "archive", (tx) => archive(flags, tx)) : archive(flags);
+  if (cmd === "move-archive") return flags.apply ? change(flags, "archive move", (tx) => moveArchive(flags, tx)) : moveArchive(flags);
   if (cmd === "restore") return change(flags, "restore", (tx) => restore(flags, args, tx));
   if (cmd === "keep") return args.length || flags.off ? change(flags, "keep", (tx) => keep(flags, args, tx)) : listKept(flags);
   if (cmd === "recover") return change(flags, "recover");

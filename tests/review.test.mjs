@@ -25,12 +25,12 @@ test("review writes a page with every proposed move, its evidence and the link e
   const before = fs.readFileSync(path.join(fx.memDir, "hub_ops.md"), "utf8");
   const html = fs.readFileSync(pagePath(ok(["review"]).stdout), "utf8");
   for (const name of ["beta.md", "gamma.md", "eps.md", "zeta.md"]) assert.ok(html.includes(name), name);
-  assert.ok(html.includes("memory-archive/beta.md") && html.includes("consolidate/zeta.md"));
+  assert.ok(html.includes("../sleep/archive/beta.md") && html.includes("consolidate/zeta.md"));
   // The hub line, before and after, with only the moved link changed.
   assert.ok(html.includes("- [Beta](beta.md) staging"));
-  assert.ok(html.includes("- [Beta](memory-archive/beta.md) staging"));
+  assert.ok(html.includes("- [Beta](../sleep/archive/beta.md) staging"));
   // The line MEMORY.md would gain.
-  assert.ok(html.includes("Search order: retired memories are in memory-archive/"));
+  assert.ok(html.includes("Search order: lessons waiting to be merged are in consolidate/."));
   // Evidence: last seen date for beta, never for eps.
   assert.match(html, /beta\.md[\s\S]{0,2000}Last seen in a session on \d{4}-\d{2}-\d{2}/);
   assert.equal(fs.readFileSync(path.join(fx.memDir, "hub_ops.md"), "utf8"), before, "review changes nothing");
@@ -69,7 +69,7 @@ test("merge drafts show beside their sources, and merged adopts an approved draf
   const merged = fs.readFileSync(path.join(fx.memDir, "browser_tests.md"), "utf8");
   assert.ok(merged.includes(THETA) && !merged.includes("sleep_sources"));
   assert.ok(!fs.existsSync(path.join(drafts, "browser_tests.md")));
-  assert.ok(fs.existsSync(path.join(fx.memDir, "memory-archive", "theta.md")));
+  assert.ok(fs.existsSync(path.join(fx.memDir, "../sleep/archive", "theta.md")));
 });
 
 test("a draft whose sources are not all queued is flagged on the page", () => {

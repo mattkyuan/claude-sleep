@@ -6,6 +6,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { mem, fixture, standard, serve } from "./helpers.mjs";
+import { checkDrafts } from "../lib/draft.mjs";
 
 const FAKE = path.join(path.dirname(fileURLToPath(import.meta.url)), "fake-claude.mjs");
 const THETA = "Theta says to run the slow browser suite only on the merge queue.";
@@ -161,4 +162,13 @@ test("the served page offers Draft this topic until a topic is drafted, then Req
   assert.doesNotMatch(page, /data-note>/, "no separate Save note button");
   const file = fx.run(["review", ...flags]).stdout.match(/Review: (\S+)/)[1];
   assert.doesNotMatch(fs.readFileSync(file, "utf8"), /data-claude/);
+});
+
+test("a draft may not take the name of an archived memory, in the archive's place now or before", () => {
+  for (const d of ["../sleep/archive", "memory-archive"]) {
+    const { fx, drafts } = setup();
+    fs.mkdirSync(path.join(fx.memDir, d), { recursive: true }); fs.writeFileSync(path.join(fx.memDir, d, "taken.md"), "old\n");
+    const one = () => [{ name: "taken.md", text: "---\nname: taken\ndescription: x\nsleep_sources: a.md, b.md\nmetadata:\n  type: feedback\n---\n\nBody.\n" }];
+    assert.throws(() => checkDrafts(one(), { batch: ["a.md", "b.md"], memDir: fx.memDir, draftsDir: drafts }), /taken\.md already exists/, d);
+  }
 });
