@@ -1,6 +1,6 @@
 # Plan: are memories easier to find after a sleep run? (2026-12-03, revised 2026-12-04)
 
-Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that could only show harm is proposed and needs the user's OK. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
+Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm was approved and registered 2026-12-28, see Harm check. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
 
 ## Question
 
@@ -78,6 +78,20 @@ The pilot's answers are not reused in the full run.
 - The questions were written from the notes themselves, so they are specific. A vaguer task could be harder. Whether Claude looks without being told is a separate question, and the earlier eval suggests it mostly does not.
 
 **What could still be run:** arm C alone, 3 repeats, 189 calls, against the pilot's arm A. It can only show harm. Simulated from the pilot, with the harm falling on a few questions completely, it would catch a 12-point drop in the merged group 8 times in 10, and a 6-point drop 3 times in 10. Reusing the pilot's answers here is a change to the rule above, made before any arm C answer exists.
+
+## Harm check (registered 2026-12-28, before any of its calls)
+
+The same 63 questions, both arms, 3 repeats, interleaved: 378 calls to `claude-sonnet-5-5` on the subscription. Arm A runs again, so the pilot's answers are not reused. Arms are the folders built on 2026-12-04; later edits to the live folder are in neither.
+
+- **Main measure:** found in live files, merged group (47 questions), C minus A, with a 95% interval from a paired bootstrap over questions (10,000 draws, fixed seed).
+- **HARM:** the interval is wholly below 0.
+- **NO LARGE HARM:** the interval's lower end is above -12 points.
+- **UNDECIDED:** anything else. If both of the first two hold, the result is HARM, and small.
+- **Described only:** the kept and queued groups, found anywhere, calls to find, tokens read.
+- Every question C misses more often than A is read by hand, and the cause is written down. The reading does not change the verdict.
+- Arm A sits near 98%, so this cannot show a benefit.
+
+Hashes: probes `b6c99137`, arm A `780ad9dc`, arm C `b04bfea0`.
 
 ## Full run
 
