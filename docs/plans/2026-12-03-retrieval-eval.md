@@ -1,6 +1,6 @@
 # Plan: are memories easier to find after a sleep run? (2026-12-03, revised 2026-12-04)
 
-Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm ran 2026-12-28: HARM on the registered measure, because Claude often read the archived original instead of the merged memory; right answers did not fall. A third run without the archive found the facts as often as before sleep: STILL FOUND. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
+Status: pilot done 2026-12-04, see its result below. Arm A is at the ceiling, so the full run as written is dropped. A smaller run that can only show harm ran 2026-12-28: HARM on the registered measure, because Claude often read the archived original instead of the merged memory; right answers did not fall. A third run without the archive found the facts as often as before sleep: STILL FOUND. A fourth run on the layout `move-archive` really makes: PASS. It reuses the harness in `eval/` from `2026-11-17-eval.md`. The 2026-12-04 revision came before any question was written, after two outside reviews.
 
 ## Question
 
@@ -152,6 +152,23 @@ Same 63 questions, 3 repeats, 189 calls, same model. The guard now lets a call r
 - **Described only:** found anywhere, F minus D and F minus C, the other groups, how many calls reached the archive beside memory, and what the guard refused.
 
 Hashes: probes `b6c99137`, arm F `cbae4f2b`.
+
+### The layout 0.1.7 makes, result (2026-12-28): PASS
+
+189 calls, none void, same model and Claude Code version as the runs above. F minus the other arm, 95% interval in points.
+
+| Merged group, 47 questions | Found in live files | F against it |
+|---|---|---|
+| A, before sleep | 92.2% | +4.3 [0.0, +9.2] (registered) |
+| C, after sleep, archive inside memory | 80.9% | +15.6 [+7.1, +24.8] |
+| D, archive deleted | 95.0% | +1.4 [-2.1, +5.7] |
+| F, after `move-archive` | 96.5% | |
+
+- Every value F found, it found in a live file. No call named the archive beside memory. In 3 of the 189, Claude searched the folder that holds both memory and the archive; the guard refused, because the session logs are there too. In real use such a search would reach the archive.
+- Kept: 33 of 33. Queued: 15 of 15.
+- Three merged questions were not found every time: one is missed in every call of all four arms, the other two lost one call of three each.
+- **Not a benefit claim.** The bar was set to rule out harm, A was not run side by side, and A has moved by 6 points between runs on its own.
+- **Limits:** one folder, one model, Read, Grep and Glob only, and Claude was told to check memory. No live file here links to the archive beside memory, so a folder where plain archived notes keep their links was not tested. Whether sleep helps in everyday sessions is still not known.
 
 ## Full run
 

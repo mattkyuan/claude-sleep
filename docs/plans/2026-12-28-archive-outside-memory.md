@@ -1,6 +1,6 @@
 # Plan: keep the archive outside the memory folder (2026-12-28)
 
-Status: built 2026-12-28 and tested; see Built, at the end, for what differs from the plan. Not yet run on a real folder.
+Status: built 2026-12-28 and tested; see Built, at the end, for what differs from the plan. The finding check on this layout passed (`2026-12-03-retrieval-eval.md`). Not yet run on a real folder.
 
 ## Why
 
